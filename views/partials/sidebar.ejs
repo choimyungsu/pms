@@ -150,6 +150,12 @@
                             </a>
                         </li>
                         <li class="nav-item">
+                            <a href="/feature" class="nav-link <%= (typeof page !== 'undefined' && page === 'feature') ? 'active' : '' %>">
+                                <i class="nav-icon fas fa-file-code"></i>
+                                <p>기능설명</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
                             <a href="/checklist" class="nav-link <%= (typeof page !== 'undefined' && page === 'checklist') ? 'active' : '' %>">
                                 <i class="nav-icon fas fa-check-square"></i>
                                 <p>체크리스트</p>

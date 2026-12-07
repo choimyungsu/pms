@@ -1,0 +1,642 @@
+<%- include('../partials/header') %>
+<%- include('../partials/sidebar') %>
+
+<style>
+    /* ===== 기능설명 페이지 전용 스타일 (.feature-page 로 스코프 제한) ===== */
+    .feature-page .app-content {
+        display: flex; flex-direction: column; min-height: 0;
+        height: calc(100vh - 135px);
+    }
+    .feature-page .app-content > .container-fluid {
+        flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0;
+    }
+    .feature-page #fc-split-row { display: flex; flex-wrap: nowrap; position: relative; flex: 1; min-height: 0; }
+    .feature-page #fc-tree-col { min-width: 200px; max-width: 600px; flex: 0 0 320px; display: flex; flex-direction: column; }
+    .feature-page #fc-splitter {
+        width: 6px; background: #eee; cursor: col-resize; z-index: 10; flex: 0 0 6px;
+    }
+    .feature-page #fc-right-col { min-width: 0; flex: 1 1 0%; display: flex; flex-direction: column; }
+    .feature-page .card { flex: 1; display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
+    .feature-page .card-body { flex: 1; overflow-y: auto; }
+
+    .feature-page #fc-tree .fc-empty-node { color: #8b93a0; }
+    .feature-page .fc-count {
+        display: inline-block; margin-left: .35rem; font-size: .68rem; font-weight: 700;
+        background: #eef2f7; color: #5d6673; border-radius: 1rem; padding: 0 .38rem;
+    }
+    .feature-page .fc-tree-legend {
+        display: flex; align-items: center; gap: .45rem; flex-wrap: wrap;
+        font-size: .72rem; color: #8b93a0; padding: .35rem .2rem 0; border-top: 1px dashed #e6e9ee; margin-top: .35rem;
+    }
+
+    .feature-page .fc-toolbar {
+        display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+        padding: .55rem .8rem; border-bottom: 1px solid #eceff4; background: #fbfcfd;
+    }
+    .feature-page .fc-search-wrap { position: relative; flex: 1 1 220px; min-width: 160px; }
+    .feature-page .fc-search-wrap i.fa-search {
+        position: absolute; left: .55rem; top: 50%; transform: translateY(-50%);
+        color: #a9b1bc; font-size: .78rem; pointer-events: none;
+    }
+    .feature-page .fc-search-wrap input { padding-left: 1.75rem; }
+
+    .feature-page .fc-doc-title { font-weight: 700; color: #24344d; text-decoration: none; }
+    .feature-page .fc-doc-title:hover { text-decoration: underline; }
+    .feature-page .fc-badge-file {
+        font-size: .66rem; font-weight: 700; border-radius: .3rem;
+        background: #eef4fb; color: #35506e; border: 1px solid #e0eaf6;
+        padding: .05rem .38rem; white-space: nowrap;
+    }
+    .feature-page .fc-badge-none {
+        font-size: .66rem; border-radius: .3rem; background: #f4f5f7; color: #96a0ad;
+        border: 1px solid #e9ecf1; padding: .05rem .38rem; white-space: nowrap;
+    }
+    .feature-page .fc-actions .btn { --bs-btn-padding-y: .18rem; --bs-btn-padding-x: .45rem; --bs-btn-font-size: .74rem; }
+    .feature-page .fc-empty-row td { text-align: center; color: #a9b1bc; padding: 2rem 0; }
+    /* 헤더가 좁은 폭에서 두 줄로 깨지지 않도록 (본문 셀은 줄바꿈 허용) */
+    .feature-page #fc-table { table-layout: fixed; width: 100%; }
+    .feature-page #fc-table thead th { white-space: nowrap; vertical-align: middle; }
+    .feature-page #fc-table td { white-space: normal; word-break: break-word; }
+
+    .feature-page.dark-mode #fc-splitter { background: #474747; }
+    .feature-page.dark-mode .fc-toolbar { background: #3a3a3a; border-bottom-color: #474747; }
+    .feature-page.dark-mode .fc-doc-title { color: #e8ecf2; }
+    .feature-page.dark-mode .fc-count { background: #3a3a3a; color: #9aa5b4; }
+    .feature-page.dark-mode .fc-tree-legend { border-top-color: #474747; color: #9aa5b4; }
+    .feature-page.dark-mode .fc-badge-file { background: #2f4159; color: #b9c8d8; border-color: #3a5070; }
+    .feature-page.dark-mode .fc-badge-none { background: #3a3a3a; color: #9aa5b4; border-color: #474747; }
+
+    @media (max-width: 768px) {
+        .feature-page #fc-split-row { flex-direction: column; }
+        .feature-page #fc-tree-col { flex: none; width: 100%; max-width: none; margin-bottom: 1rem; }
+        .feature-page #fc-splitter { display: none; }
+        .feature-page #fc-right-col { flex: none; width: 100%; }
+    }
+</style>
+
+<main class="app-main">
+    <div class="app-content-header">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-sm-6">
+                    <h3 class="mb-0">기능설명</h3>
+                </div>
+                <div class="col-sm-6 text-end">
+                    <span class="text-muted small">
+                        HTML 첨부파일을 올리면 <strong>바로 보기</strong> · <strong>소스 수정</strong> 이 가능합니다.
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-content">
+        <div class="container-fluid">
+            <div id="fc-split-row">
+                <!-- ================= 좌측: 트리 관리 ================= -->
+                <div id="fc-tree-col">
+                    <div class="card card-primary card-outline">
+                        <div class="card-header">
+                            <h3 class="card-title mb-0"><i class="fa-solid fa-sitemap me-1"></i>분류 관리</h3>
+                            <div class="card-tools">
+                                <button type="button" class="btn btn-tool" id="fc-add-category" title="분류 추가">
+                                    <i class="fas fa-plus"></i>
+                                </button>
+                                <button type="button" class="btn btn-tool" id="fc-rename-category" title="분류명 수정">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button type="button" class="btn btn-tool" id="fc-delete-category" title="선택한 분류 삭제">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                                <button type="button" class="btn btn-tool" id="fc-expand-all" title="모두 확장">
+                                    <i class="fas fa-plus-square"></i>
+                                </button>
+                                <button type="button" class="btn btn-tool" id="fc-collapse-all" title="모두 축소">
+                                    <i class="fas fa-minus-square"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <input type="text" id="fc-tree-search" class="form-control form-control-sm mb-2" placeholder="분류명 찾기">
+                            <div id="fc-tree"></div>
+                            <div class="fc-tree-legend">
+                                <span><i class="fa-solid fa-circle" style="font-size:.5rem;color:#2f6bbd;"></i> 하위 포함 문서 수</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="fc-splitter"></div>
+
+                <!-- ================= 우측: 문서 목록 ================= -->
+                <div id="fc-right-col">
+                    <div class="card card-primary card-outline">
+                        <div class="card-header">
+                            <h3 class="card-title mb-0" id="fc-list-title">기능설명 목록</h3>
+                            <span class="badge bg-secondary ms-2" id="fc-list-count" style="display:none;">0건</span>
+                            <div class="card-tools">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" id="fc-refresh" title="새로고침">
+                                    <i class="fas fa-sync-alt"></i>
+                                </button>
+                                <button type="button" class="btn btn-primary btn-sm" id="fc-upload-btn">
+                                    <i class="fas fa-upload"></i> HTML 업로드
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="fc-toolbar">
+                            <div class="fc-search-wrap">
+                                <i class="fas fa-search"></i>
+                                <input type="search" id="fc-search" class="form-control form-control-sm"
+                                       placeholder="제목 · 설명 · 파일명 검색" autocomplete="off">
+                            </div>
+                            <label class="form-check form-check-inline mb-0" title="선택한 분류의 하위 분류 문서도 함께 표시">
+                                <input class="form-check-input" type="checkbox" id="fc-include-sub">
+                                <span class="form-check-label" style="font-size:.78rem;">하위 포함</span>
+                            </label>
+                            <span class="text-muted" style="font-size:.76rem;" id="fc-scope-label">전체 보기</span>
+                        </div>
+
+                        <div class="card-body p-0">
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle mb-0" id="fc-table" style="width:100%">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="min-width:240px;">제목</th>
+                                            <th style="width:140px;">분류</th>
+                                            <th style="min-width:140px;">설명</th>
+                                            <th style="min-width:150px;">HTML 파일</th>
+                                            <th style="width:105px;">수정일</th>
+                                            <th style="width:90px;">작성자</th>
+                                            <th style="width:190px;" class="text-center">관리</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="fc-tbody">
+                                        <tr class="fc-empty-row"><td colspan="7">불러오는 중…</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 분류 추가/수정 모달 ================= -->
+    <div class="modal fade" id="fc-category-modal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="fc-category-modal-title">분류 추가</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="fc-category-id">
+                    <div class="mb-3">
+                        <label class="form-label" for="fc-category-name">분류명</label>
+                        <input type="text" class="form-control" id="fc-category-name" required>
+                    </div>
+                    <div class="mb-1">
+                        <label class="form-label" for="fc-category-parent">상위 분류</label>
+                        <select class="form-select" id="fc-category-parent">
+                            <option value="">없음 (최상위)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="fc-category-save">저장</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= HTML 업로드 모달 ================= -->
+    <div class="modal fade" id="fc-upload-modal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="fas fa-upload me-1"></i>HTML 자료 등록</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label" for="fc-up-category">분류 <span class="text-danger">*</span></label>
+                        <select class="form-select" id="fc-up-category" required></select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="fc-up-title">제목</label>
+                        <input type="text" class="form-control" id="fc-up-title" placeholder="비워두면 파일명을 사용합니다">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="fc-up-desc">설명</label>
+                        <textarea class="form-control" id="fc-up-desc" rows="2" placeholder="목록에 표시할 간단한 설명"></textarea>
+                    </div>
+                    <div class="mb-1">
+                        <label class="form-label" for="fc-up-file">HTML 파일 <span class="text-danger">*</span></label>
+                        <input type="file" class="form-control" id="fc-up-file" accept=".html,.htm,text/html">
+                        <div class="form-text">.html / .htm · 최대 8MB · 업로드한 원본을 그대로 보관하여 언제든 수정할 수 있습니다.</div>
+                    </div>
+                    <div id="fc-up-progress" class="progress mt-3" style="height:6px;display:none;">
+                        <div class="progress-bar" style="width:0%"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="fc-up-submit">
+                        <i class="fas fa-check"></i> 등록
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var state = { selectedCategoryId: null, categories: [], docs: [], editingDocId: null };
+
+    function esc(v) {
+        return String(v === null || v === undefined ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function fmtDate(v) {
+        if (!v) return '-';
+        var d = new Date(v);
+        if (isNaN(d.getTime())) return String(v).slice(0, 10);
+        var p = function (n) { return n < 10 ? '0' + n : '' + n; };
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    }
+    function fmtSize(bytes) {
+        var b = Number(bytes) || 0;
+        if (b <= 0) return '';
+        if (b < 1024) return b + 'B';
+        if (b < 1024 * 1024) return (b / 1024).toFixed(1) + 'KB';
+        return (b / 1024 / 1024).toFixed(1) + 'MB';
+    }
+    function api(url, options) {
+        return fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}))
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (body) {
+                    if (!r.ok) throw new Error(body.message || ('요청 실패 (' + r.status + ')'));
+                    return body;
+                });
+            });
+    }
+
+    /* ---------------- 분류 트리 ---------------- */
+    function loadCategories() {
+        return api('/feature/api/categories').then(function (rows) {
+            state.categories = rows || [];
+            renderCategorySelects();
+            renderTree();
+            return rows;
+        });
+    }
+
+    function renderCategorySelects() {
+        function build(list, parentId, depth, out) {
+            list.filter(function (c) { return String(c.parent_id || '') === String(parentId || ''); })
+                .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko'); })
+                .forEach(function (c) {
+                    out.push({ id: c.id, label: (depth ? '\u00A0\u00A0'.repeat(depth) + '└ ' : '') + c.name });
+                    build(list, c.id, depth + 1, out);
+                });
+            return out;
+        }
+        var flat = build(state.categories, '', 0, []);
+
+        var parentSel = document.getElementById('fc-category-parent');
+        var upSel = document.getElementById('fc-up-category');
+        var keptParent = parentSel.value;
+        var keptUp = upSel.value;
+
+        parentSel.innerHTML = '<option value="">없음 (최상위)</option>';
+        upSel.innerHTML = '<option value="">분류 선택</option>';
+        flat.forEach(function (o) {
+            parentSel.insertAdjacentHTML('beforeend', '<option value="' + o.id + '">' + esc(o.label) + '</option>');
+            upSel.insertAdjacentHTML('beforeend', '<option value="' + o.id + '">' + esc(o.label) + '</option>');
+        });
+        if (keptParent) parentSel.value = keptParent;
+        if (keptUp) upSel.value = keptUp;
+    }
+
+    function renderTree() {
+        var childrenOf = {};
+        state.categories.forEach(function (c) {
+            var key = c.parent_id === null || c.parent_id === undefined ? '#root' : String(c.parent_id);
+            (childrenOf[key] = childrenOf[key] || []).push(c);
+        });
+        Object.keys(childrenOf).forEach(function (k) {
+            childrenOf[k].sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko'); });
+        });
+
+        function toNode(c) {
+            var kids = (childrenOf[String(c.id)] || []).map(toNode);
+            var label = esc(c.name) + ' <span class="fc-count">' + (c.doc_count || 0) + '</span>';
+            return {
+                id: 'cat_' + c.id,
+                text: label,
+                icon: kids.length ? 'fa fa-folder text-warning' : 'fa fa-folder-open text-secondary',
+                state: { opened: true },
+                children: kids
+            };
+        }
+
+        var nodes = (childrenOf['#root'] || []).map(toNode);
+        var tree = $('#fc-tree').jstree(true);
+        if (tree) { tree.destroy(); }
+        $('#fc-tree').empty().jstree({
+            core: { data: nodes, multiple: false, check_callback: true, themes: { dots: true } },
+            plugins: ['search']
+        });
+    }
+
+    function selectedCategoryId() {
+        var tree = $('#fc-tree').jstree(true);
+        if (!tree) return null;
+        var sel = tree.get_selected();
+        if (!sel || !sel.length) return null;
+        return sel[0].replace('cat_', '');
+    }
+
+    /* ---------------- 문서 목록 ---------------- */
+    function loadDocs() {
+        var params = new URLSearchParams();
+        if (state.selectedCategoryId) params.set('category_id', state.selectedCategoryId);
+        else params.set('scope', 'all');
+        var kw = document.getElementById('fc-search').value.trim();
+        if (kw) params.set('search', kw);
+        if (document.getElementById('fc-include-sub').checked) params.set('include_sub', '1');
+
+        return api('/feature/api/docs?' + params.toString()).then(function (rows) {
+            state.docs = rows || [];
+            renderDocs();
+        });
+    }
+
+    function renderDocs() {
+        var tbody = document.getElementById('fc-tbody');
+        var countBadge = document.getElementById('fc-list-count');
+
+        countBadge.textContent = state.docs.length + '건';
+        countBadge.style.display = '';
+
+        if (!state.docs.length) {
+            tbody.innerHTML = '<tr class="fc-empty-row"><td colspan="7">등록된 기능설명 자료가 없습니다. <strong>HTML 업로드</strong>로 추가해 보세요.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = state.docs.map(function (d) {
+            var fileCell = d.has_html
+                ? '<span class="fc-badge-file"><i class="fa-solid fa-file-code me-1"></i>' + esc(d.source_filename || 'HTML') + '</span>'
+                + (d.source_size ? ' <span class="text-muted" style="font-size:.7rem;">' + fmtSize(d.source_size) + '</span>' : '')
+                : '<span class="fc-badge-none">HTML 없음</span>';
+
+            return '<tr data-id="' + d.id + '">'
+                + '<td><a class="fc-doc-title" href="/feature/view/' + d.id + '">' + esc(d.title) + '</a></td>'
+                + '<td><span class="text-muted" style="font-size:.78rem;">' + esc(d.category_name || '-') + '</span></td>'
+                + '<td><span class="text-muted" style="font-size:.78rem;">' + esc((d.description || '').slice(0, 60)) + '</span></td>'
+                + '<td>' + fileCell + '</td>'
+                + '<td><span class="text-muted" style="font-size:.76rem;">' + fmtDate(d.updated_at) + '</span></td>'
+                + '<td><span class="text-muted" style="font-size:.76rem;">' + esc(d.creator_name || '-') + '</span></td>'
+                + '<td class="text-center fc-actions">'
+                + '<a class="btn btn-outline-primary" href="/feature/view/' + d.id + '" title="바로 보기"><i class="fa-solid fa-eye"></i></a> '
+                + '<a class="btn btn-outline-secondary" href="/feature/edit/' + d.id + '" title="소스 수정"><i class="fa-solid fa-pen-to-square"></i></a> '
+                + '<button type="button" class="btn btn-outline-success" data-act="download" data-id="' + d.id + '" title="HTML 다운로드"' + (d.has_html ? '' : ' disabled') + '><i class="fa-solid fa-download"></i></button> '
+                + '<button type="button" class="btn btn-outline-danger" data-act="delete" data-id="' + d.id + '" title="삭제"><i class="fa-solid fa-trash"></i></button>'
+                + '</td>'
+                + '</tr>';
+        }).join('');
+    }
+
+    function updateScopeLabel() {
+        var el = document.getElementById('fc-scope-label');
+        if (!state.selectedCategoryId) { el.textContent = '전체 보기'; return; }
+        var cat = state.categories.filter(function (c) { return String(c.id) === String(state.selectedCategoryId); })[0];
+        el.textContent = cat ? (cat.name + ' 분류') : '전체 보기';
+    }
+
+    /* ---------------- 알림 ---------------- */
+    function notify(icon, title, text) {
+        if (typeof Swal !== 'undefined') {
+            return Swal.fire({ icon: icon, title: title, text: text || '', confirmButtonText: '확인' });
+        }
+        alert((title || '') + (text ? '\n' + text : ''));
+        return Promise.resolve();
+    }
+
+    /* ---------------- 이벤트 ---------------- */
+    document.addEventListener('DOMContentLoaded', function () {
+        // 트리 선택
+        $('#fc-tree').on('select_node.jstree', function () {
+            state.selectedCategoryId = selectedCategoryId();
+            updateScopeLabel();
+            loadDocs();
+        });
+        $('#fc-tree').on('ready.jstree', function () { updateScopeLabel(); });
+
+        // 검색
+        var searchTimer = null;
+        document.getElementById('fc-search').addEventListener('input', function () {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(loadDocs, 250);
+        });
+        document.getElementById('fc-include-sub').addEventListener('change', loadDocs);
+        document.getElementById('fc-refresh').addEventListener('click', function () {
+            loadCategories().then(loadDocs);
+        });
+
+        // 분류 검색(트리)
+        var treeSearchTimer = null;
+        document.getElementById('fc-tree-search').addEventListener('input', function (e) {
+            var v = e.target.value;
+            clearTimeout(treeSearchTimer);
+            treeSearchTimer = setTimeout(function () {
+                var tree = $('#fc-tree').jstree(true);
+                if (tree) tree.search(v);
+            }, 220);
+        });
+
+        document.getElementById('fc-expand-all').addEventListener('click', function () {
+            var tree = $('#fc-tree').jstree(true); if (tree) tree.open_all();
+        });
+        document.getElementById('fc-collapse-all').addEventListener('click', function () {
+            var tree = $('#fc-tree').jstree(true); if (tree) tree.close_all();
+        });
+
+        // 분류 추가/수정 모달
+        var catModalEl = document.getElementById('fc-category-modal');
+        var catModal = new bootstrap.Modal(catModalEl);
+        var catMode = 'add';
+
+        document.getElementById('fc-add-category').addEventListener('click', function () {
+            catMode = 'add';
+            document.getElementById('fc-category-modal-title').textContent = '분류 추가';
+            document.getElementById('fc-category-id').value = '';
+            document.getElementById('fc-category-name').value = '';
+            document.getElementById('fc-category-parent').value = state.selectedCategoryId || '';
+            catModal.show();
+        });
+
+        document.getElementById('fc-rename-category').addEventListener('click', function () {
+            var id = selectedCategoryId();
+            if (!id) { notify('info', '분류를 선택해 주세요', '수정할 분류를 트리에서 먼저 선택하세요.'); return; }
+            var cat = state.categories.filter(function (c) { return String(c.id) === String(id); })[0];
+            catMode = 'edit';
+            document.getElementById('fc-category-modal-title').textContent = '분류명 수정';
+            document.getElementById('fc-category-id').value = id;
+            document.getElementById('fc-category-name').value = cat ? cat.name : '';
+            document.getElementById('fc-category-parent').value = cat && cat.parent_id ? cat.parent_id : '';
+            catModal.show();
+        });
+
+        document.getElementById('fc-delete-category').addEventListener('click', function () {
+            var id = selectedCategoryId();
+            if (!id) { notify('info', '분류를 선택해 주세요', '삭제할 분류를 트리에서 먼저 선택하세요.'); return; }
+            var cat = state.categories.filter(function (c) { return String(c.id) === String(id); })[0];
+
+            Swal.fire({
+                icon: 'warning', title: '분류를 삭제할까요?',
+                html: '<b>' + esc(cat ? cat.name : '') + '</b> 분류를 삭제합니다.<br><span class="text-muted" style="font-size:.85rem;">문서가 남아 있으면 삭제되지 않습니다.</span>',
+                showCancelButton: true, confirmButtonText: '삭제', cancelButtonText: '취소',
+                confirmButtonColor: '#dc3545'
+            }).then(function (r) {
+                if (!r.isConfirmed) return;
+                api('/feature/api/categories/' + id, { method: 'DELETE' })
+                    .then(function () {
+                        state.selectedCategoryId = null;
+                        return loadCategories();
+                    })
+                    .then(loadDocs)
+                    .then(function () { notify('success', '삭제되었습니다'); })
+                    .catch(function (e) { notify('error', '삭제 실패', e.message); });
+            });
+        });
+
+        document.getElementById('fc-category-save').addEventListener('click', function () {
+            var name = document.getElementById('fc-category-name').value.trim();
+            var parentId = document.getElementById('fc-category-parent').value || null;
+            var id = document.getElementById('fc-category-id').value;
+            if (!name) { notify('warning', '분류명을 입력해 주세요'); return; }
+
+            var payload = { name: name, parent_id: parentId };
+            var req = (catMode === 'edit' && id)
+                ? api('/feature/api/categories/' + id, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                })
+                : api('/feature/api/categories', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                });
+
+            req.then(function () {
+                catModal.hide();
+                return loadCategories().then(loadDocs);
+            }).then(function () {
+                notify('success', catMode === 'edit' ? '수정되었습니다' : '추가되었습니다');
+            }).catch(function (e) { notify('error', '저장 실패', e.message); });
+        });
+
+        // HTML 업로드 모달
+        var upModal = new bootstrap.Modal(document.getElementById('fc-upload-modal'));
+        document.getElementById('fc-upload-btn').addEventListener('click', function () {
+            document.getElementById('fc-up-title').value = '';
+            document.getElementById('fc-up-desc').value = '';
+            document.getElementById('fc-up-file').value = '';
+            document.getElementById('fc-up-category').value = state.selectedCategoryId || '';
+            document.getElementById('fc-up-progress').style.display = 'none';
+            upModal.show();
+        });
+
+        document.getElementById('fc-up-submit').addEventListener('click', function () {
+            var catId = document.getElementById('fc-up-category').value;
+            var fileInput = document.getElementById('fc-up-file');
+            if (!catId) { notify('warning', '분류를 선택해 주세요'); return; }
+            if (!fileInput.files || !fileInput.files.length) { notify('warning', 'HTML 파일을 선택해 주세요'); return; }
+
+            var fd = new FormData();
+            fd.append('category_id', catId);
+            fd.append('title', document.getElementById('fc-up-title').value.trim());
+            fd.append('description', document.getElementById('fc-up-desc').value.trim());
+            fd.append('html_file', fileInput.files[0]);
+
+            var btn = this;
+            btn.disabled = true;
+            var bar = document.getElementById('fc-up-progress');
+            bar.style.display = '';
+
+            fetch('/feature/api/docs', { method: 'POST', body: fd, credentials: 'same-origin' })
+                .then(function (r) {
+                    return r.json().catch(function () { return {}; }).then(function (b) {
+                        if (!r.ok) throw new Error(b.message || ('업로드 실패 (' + r.status + ')'));
+                        return b;
+                    });
+                })
+                .then(function () {
+                    upModal.hide();
+                    return loadCategories().then(loadDocs);
+                })
+                .then(function () { notify('success', '등록되었습니다', '바로 보기 또는 소스 수정으로 확인하세요.'); })
+                .catch(function (e) { notify('error', '업로드 실패', e.message); })
+                .finally(function () { btn.disabled = false; bar.style.display = 'none'; });
+        });
+
+        // 목록 행 동작 (다운로드 / 삭제)
+        document.getElementById('fc-tbody').addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-act]');
+            if (!btn) return;
+            var id = btn.getAttribute('data-id');
+            var act = btn.getAttribute('data-act');
+
+            if (act === 'download') {
+                window.location.href = '/feature/api/docs/' + id + '/download';
+                return;
+            }
+            if (act === 'delete') {
+                var row = state.docs.filter(function (d) { return String(d.id) === String(id); })[0];
+                Swal.fire({
+                    icon: 'warning', title: '삭제할까요?',
+                    html: '<b>' + esc(row ? row.title : '') + '</b> 문서를 삭제합니다.',
+                    showCancelButton: true, confirmButtonText: '삭제', cancelButtonText: '취소',
+                    confirmButtonColor: '#dc3545'
+                }).then(function (r) {
+                    if (!r.isConfirmed) return;
+                    api('/feature/api/docs/' + id, { method: 'DELETE' })
+                        .then(function () { return loadCategories().then(loadDocs); })
+                        .then(function () { notify('success', '삭제되었습니다'); })
+                        .catch(function (err) { notify('error', '삭제 실패', err.message); });
+                });
+            }
+        });
+
+        // 좌/우 분할 리사이즈
+        (function initSplitter() {
+            var splitter = document.getElementById('fc-splitter');
+            var treeCol = document.getElementById('fc-tree-col');
+            var dragging = false;
+            splitter.addEventListener('mousedown', function () { dragging = true; document.body.style.cursor = 'col-resize'; });
+            document.addEventListener('mousemove', function (e) {
+                if (!dragging) return;
+                var left = treeCol.getBoundingClientRect().left;
+                var w = Math.min(600, Math.max(200, e.clientX - left));
+                treeCol.style.flex = '0 0 ' + w + 'px';
+            });
+            document.addEventListener('mouseup', function () {
+                dragging = false; document.body.style.cursor = '';
+            });
+        })();
+
+        // 초기 로드
+        loadCategories().then(loadDocs).catch(function (e) {
+            document.getElementById('fc-tbody').innerHTML =
+                '<tr class="fc-empty-row"><td colspan="7">목록을 불러오지 못했습니다: ' + esc(e.message) + '</td></tr>';
+        });
+    });
+})();
+</script>
+
+<%- include('../partials/footer') %>

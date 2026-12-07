@@ -1,0 +1,158 @@
+<%- include('../partials/header') %>
+<%- include('../partials/sidebar') %>
+
+<style>
+    /* ===== 기능설명 뷰어 전용 스타일 (.feature-page 로 스코프 제한) ===== */
+    .feature-page.fv-lock { overflow: hidden; }
+    .feature-page .fv-app-content {
+        display: flex; flex-direction: column; min-height: 0;
+        height: calc(100vh - 135px);
+    }
+    .feature-page .fv-app-content > .container-fluid {
+        flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0;
+    }
+    .feature-page .fv-card {
+        flex: 1; display: flex; flex-direction: column; min-height: 0; margin-bottom: 0;
+    }
+    .feature-page .fv-card-header {
+        display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+        padding: .55rem .8rem; border-bottom: 1px solid #eceff4; background: #fbfcfd;
+    }
+    .feature-page .fv-title {
+        font-weight: 700; font-size: .95rem; color: #24344d;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw;
+    }
+    .feature-page .fv-meta { font-size: .74rem; color: #8b93a0; }
+    .feature-page .fv-spacer { flex: 1 1 auto; }
+    .feature-page .fv-frame-wrap { flex: 1 1 auto; min-height: 0; position: relative; background: #fff; }
+    .feature-page .fv-frame {
+        position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block;
+    }
+    .feature-page .fv-empty {
+        flex: 1 1 auto; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: .5rem;
+        color: #8b93a0; text-align: center; padding: 3rem 1rem;
+    }
+    .feature-page .fv-empty i { font-size: 3rem; opacity: .45; }
+
+    .feature-page.dark-mode .fv-card-header { background: #3a3a3a; border-bottom-color: #474747; }
+    .feature-page.dark-mode .fv-title { color: #e8ecf2; }
+    .feature-page.dark-mode .fv-frame-wrap { background: #2b2b2b; }
+
+    @media (max-width: 768px) {
+        .feature-page .fv-app-content { height: auto; }
+        .feature-page .fv-frame-wrap { height: 70vh; }
+        .feature-page .fv-title { max-width: 60vw; }
+    }
+</style>
+
+<main class="app-main">
+    <div class="app-content-header">
+        <div class="container-fluid">
+            <div class="row align-items-center">
+                <div class="col-sm-7">
+                    <h3 class="mb-0">
+                        <i class="fa-solid fa-file-code me-2"></i>기능설명
+                    </h3>
+                </div>
+                <div class="col-sm-5 d-flex justify-content-end align-items-center gap-2">
+                    <a href="/feature" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-arrow-left"></i> 목록
+                    </a>
+                    <a href="/feature/edit/<%= doc.id %>" class="btn btn-outline-primary btn-sm">
+                        <i class="fa-solid fa-pen-to-square"></i> 소스 수정
+                    </a>
+                    <a href="/feature/api/docs/<%= doc.id %>/download"
+                       class="btn btn-outline-success btn-sm <%= hasContent ? '' : 'disabled' %>">
+                        <i class="fa-solid fa-download"></i> HTML 다운로드
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-content fv-app-content">
+        <div class="container-fluid">
+            <div class="card card-primary card-outline fv-card">
+                <div class="fv-card-header">
+                    <i class="fa-solid fa-file-lines text-primary"></i>
+                    <span class="fv-title" title="<%= doc.title %>"><%= doc.title %></span>
+                    <% if (hasContent) { %>
+                        <span class="fv-meta">원본 HTML을 샌드박스에서 렌더링합니다.</span>
+                    <% } %>
+                    <span class="fv-spacer"></span>
+                    <% if (hasContent) { %>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="fv-reload" title="새로고침">
+                            <i class="fas fa-sync-alt"></i> 새로고침
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="fv-fullscreen" title="전체 화면">
+                            <i class="fas fa-expand"></i> 전체 화면
+                        </button>
+                    <% } %>
+                </div>
+
+                <% if (hasContent) { %>
+                    <div class="fv-frame-wrap" id="fv-frame-wrap">
+                        <iframe id="fv-frame"
+                                class="fv-frame"
+                                src="<%= frameUrl %>"
+                                sandbox="allow-scripts allow-forms allow-popups allow-modals"
+                                referrerpolicy="no-referrer"
+                                title="<%= doc.title %> 미리보기"></iframe>
+                    </div>
+                <% } else { %>
+                    <div class="fv-empty">
+                        <i class="fa-regular fa-file"></i>
+                        <h5 class="mb-1">표시할 HTML이 없습니다.</h5>
+                        <p class="mb-3" style="font-size:.85rem;">HTML 파일을 업로드하거나 소스를 작성하면 이곳에서 바로 볼 수 있습니다.</p>
+                        <a href="/feature/edit/<%= doc.id %>" class="btn btn-primary btn-sm">
+                            <i class="fa-solid fa-pen-to-square"></i> HTML 작성 / 업로드
+                        </a>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+</main>
+
+<% if (hasContent) { %>
+<script>
+(function () {
+    'use strict';
+    var frame = document.getElementById('fv-frame');
+    var frameWrap = document.getElementById('fv-frame-wrap');
+    var reloadBtn = document.getElementById('fv-reload');
+    var fullBtn = document.getElementById('fv-fullscreen');
+
+    if (reloadBtn) {
+        reloadBtn.addEventListener('click', function () {
+            // 캐시를 피하기 위해 타임스탬프 쿼리를 붙여 다시 로드
+            var base = '<%= frameUrl %>';
+            frame.src = base + '?t=' + Date.now();
+        });
+    }
+
+    if (fullBtn && frameWrap && frameWrap.requestFullscreen) {
+        fullBtn.addEventListener('click', function () {
+            var target = frameWrap;
+            if (document.fullscreenElement) {
+                document.exitFullscreen();
+            } else if (target.requestFullscreen) {
+                target.requestFullscreen();
+            } else if (frame.requestFullscreen) {
+                frame.requestFullscreen();
+            }
+        });
+    } else if (fullBtn) {
+        fullBtn.style.display = 'none';
+    }
+
+    document.addEventListener('fullscreenchange', function () {
+        if (document.fullscreenElement) document.body.classList.add('fv-lock');
+        else document.body.classList.remove('fv-lock');
+    });
+})();
+</script>
+<% } %>
+
+<%- include('../partials/footer') %>

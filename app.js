@@ -36,6 +36,7 @@ const glossaryRoutes = require('./routes/glossaryRoutes'); // 용어사전 라�
 const issueRoutes = require('./routes/issueRoutes'); // 이슈관리 라우트 추가
 const assetRoutes = require('./routes/assetRoutes'); // 자산관리 라우트 추가
 const checklistRoutes = require('./routes/checklistRoutes'); // 체크리스트 라우트 추가
+const featureRoutes = require('./routes/featureRoutes'); // 기능설명 라우트 추가
 
 const { isAuthenticated, isAdmin } = require('./middleware/auth');
 const helmet = require('helmet');
@@ -142,6 +143,7 @@ app.use('/glossary', isAuthenticated, glossaryRoutes); // 용어사전 라우트
 app.use('/issues', isAuthenticated, issueRoutes); // 이슈관리 라우트 연결
 app.use('/assets', isAuthenticated, assetRoutes); // 자산관리 라우트 연결
 app.use('/checklist', isAuthenticated, checklistRoutes); // 체크리스트 라우트 연결
+app.use('/feature', isAuthenticated, featureRoutes); // 기능설명 라우트 연결
 
 
 // 패치관리용 컬럼/인덱스 사전 점검 (없을 때만 ALTER, 실패해도 서버는 기동)

@@ -1,0 +1,474 @@
+<%- include('../partials/header') %>
+<%- include('../partials/sidebar') %>
+
+<style>
+    /* ===== 기능설명 소스 편집 전용 스타일 (.feature-page 로 스코프 제한) ===== */
+    .feature-page.fe-lock { overflow: hidden; }
+    .feature-page .fe-app-content {
+        display: flex; flex-direction: column; min-height: 0;
+        height: calc(100vh - 135px);
+    }
+    .feature-page .fe-app-content > .container-fluid {
+        flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0;
+    }
+    .feature-page .fe-card { flex: 1; display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
+    /* 문서 정보 영역은 고정 높이(늘어나지 않게) — 나머지 공간은 편집/미리보기가 차지 */
+    .feature-page .fe-card > .card-body { flex: 0 0 auto; }
+    .feature-page .fe-card > .fe-toolbar { flex: 0 0 auto; }
+
+    .feature-page .fe-toolbar {
+        display: flex; align-items: center; gap: .45rem; flex-wrap: wrap;
+        padding: .5rem .75rem; border-bottom: 1px solid #eceff4; background: #fbfcfd;
+    }
+    .feature-page .fe-toolbar .fe-sep { width: 1px; height: 22px; background: #e3e7ee; margin: 0 .25rem; }
+    .feature-page .fe-spacer { flex: 1 1 auto; }
+    .feature-page .fe-hint { font-size: .72rem; color: #98a1ad; }
+    .feature-page .fe-dirty {
+        display: none; align-items: center; gap: .3rem;
+        font-size: .72rem; font-weight: 700; color: #b7770a;
+        background: #fff6e3; border: 1px solid #ffe2a8; border-radius: 1rem; padding: .05rem .5rem;
+    }
+    .feature-page .fe-dirty.show { display: inline-flex; }
+
+    .feature-page .fe-split { display: flex; flex: 1 1 auto; min-height: 0; }
+    .feature-page .fe-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .feature-page .fe-pane-left { flex: 1 1 50%; border-right: 1px solid #eceff4; }
+    .feature-page .fe-pane-right { flex: 1 1 50%; background: #fff; }
+    .feature-page .fe-pane-head {
+        display: flex; align-items: center; gap: .4rem;
+        padding: .3rem .7rem; font-size: .74rem; font-weight: 700; color: #6c7783;
+        background: #f6f8fa; border-bottom: 1px solid #eceff4; flex: 0 0 auto;
+    }
+    .feature-page .fe-pane-body { flex: 1 1 auto; min-height: 0; position: relative; }
+
+    .feature-page #fe-source {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        border: 0; border-radius: 0; resize: none; padding: .75rem .9rem;
+        font-family: Consolas, 'D2Coding', 'Courier New', monospace;
+        font-size: .82rem; line-height: 1.55; tab-size: 2;
+        background: #fcfdfe; color: #24344d; outline: none; white-space: pre; overflow: auto;
+    }
+    .feature-page #fe-source:focus { background: #fff; box-shadow: inset 0 0 0 2px #cfe0f7; }
+
+    .feature-page #fe-preview { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+    .feature-page .fe-preview-empty {
+        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        flex-direction: column; gap: .4rem; color: #a4adb8; font-size: .85rem; text-align: center; padding: 1rem;
+    }
+
+    .feature-page.dark-mode .fe-toolbar { background: #3a3a3a; border-bottom-color: #474747; }
+    .feature-page.dark-mode .fe-pane-left { border-right-color: #474747; }
+    .feature-page.dark-mode .fe-pane-head { background: #333; border-bottom-color: #474747; color: #9aa5b4; }
+    .feature-page.dark-mode #fe-source { background: #2b2b2b; color: #dfe6ee; }
+    .feature-page.dark-mode #fe-source:focus { background: #2f2f2f; box-shadow: inset 0 0 0 2px #3f5d80; }
+    .feature-page.dark-mode .fe-pane-right { background: #2b2b2b; }
+    .feature-page.dark-mode .fe-dirty { background: #4a3d1c; border-color: #6b571f; color: #ffd580; }
+
+    @media (max-width: 900px) {
+        .feature-page .fe-app-content { height: auto; }
+        .feature-page .fe-split { flex-direction: column; }
+        .feature-page .fe-pane-left { border-right: 0; border-bottom: 1px solid #eceff4; }
+        .feature-page .fe-pane-body { height: 48vh; }
+    }
+</style>
+
+<main class="app-main">
+    <div class="app-content-header">
+        <div class="container-fluid">
+            <div class="row align-items-center gy-2">
+                <div class="col-lg-6">
+                    <h3 class="mb-0">
+                        <i class="fa-solid fa-pen-to-square me-2"></i>기능설명 · HTML 소스 수정
+                    </h3>
+                </div>
+                <div class="col-lg-6 d-flex justify-content-end align-items-center gap-2">
+                    <a href="/feature/view/<%= doc.id %>" class="btn btn-outline-primary btn-sm">
+                        <i class="fa-solid fa-eye"></i> 바로 보기
+                    </a>
+                    <a href="/feature" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-arrow-left"></i> 목록
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-content fe-app-content">
+        <div class="container-fluid">
+            <div class="card card-primary card-outline fe-card">
+
+                <!-- 문서 정보 -->
+                <div class="card-body border-bottom py-2" style="background:#fdfdfe;">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label mb-1" style="font-size:.74rem;font-weight:700;color:#6c7783;">제목</label>
+                            <input type="text" class="form-control form-control-sm" id="fe-title" value="<%= doc.title %>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label mb-1" style="font-size:.74rem;font-weight:700;color:#6c7783;">분류</label>
+                            <select class="form-select form-select-sm" id="fe-category"></select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label mb-1" style="font-size:.74rem;font-weight:700;color:#6c7783;">설명</label>
+                            <input type="text" class="form-control form-control-sm" id="fe-description"
+                                   value="<%= doc.description %>" placeholder="목록에 표시할 간단한 설명">
+                        </div>
+                    </div>
+                    <div class="mt-2 d-flex flex-wrap gap-3 text-muted" style="font-size:.73rem;">
+                        <span><i class="fa-regular fa-file me-1"></i>원본 파일: <strong><%= doc.source_filename || '없음' %></strong></span>
+                        <span><i class="fa-regular fa-clock me-1"></i>최종 수정: <%= doc.updated_at ? String(doc.updated_at).replace('T',' ').slice(0,16) : '-' %></span>
+                        <span><i class="fa-solid fa-text-width me-1"></i>소스 길이: <strong id="fe-len">0</strong> 자</span>
+                    </div>
+                </div>
+
+                <!-- 툴바 -->
+                <div class="fe-toolbar">
+                    <button type="button" class="btn btn-primary btn-sm" id="fe-save">
+                        <i class="fas fa-save"></i> 저장
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="fe-revert" title="마지막 저장 상태로 되돌리기">
+                        <i class="fas fa-rotate-left"></i> 되돌리기
+                    </button>
+                    <span class="fe-sep"></span>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="fe-refresh-preview" title="미리보기 새로고침">
+                        <i class="fas fa-sync-alt"></i> 미리보기
+                    </button>
+                    <div class="form-check form-switch mb-0 ms-1" title="입력할 때마다 미리보기를 자동 갱신">
+                        <input class="form-check-input" type="checkbox" role="switch" id="fe-auto" checked>
+                        <label class="form-check-label" for="fe-auto" style="font-size:.74rem;">자동</label>
+                    </div>
+                    <span class="fe-sep"></span>
+                    <button type="button" class="btn btn-outline-success btn-sm" id="fe-replace-file">
+                        <i class="fas fa-file-arrow-up"></i> HTML 파일 교체
+                    </button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="fe-remove-html" title="저장된 HTML 소스를 모두 지웁니다">
+                        <i class="fas fa-eraser"></i> 비우기
+                    </button>
+                    <input type="file" id="fe-file-input" accept=".html,.htm,text/html" class="d-none">
+                    <span class="fe-spacer"></span>
+                    <span class="fe-dirty" id="fe-dirty"><i class="fa-solid fa-circle" style="font-size:.4rem;"></i> 저장되지 않은 변경</span>
+                    <span class="fe-hint d-none d-lg-inline">Tab 키로 들여쓰기 · Ctrl/⌘+S 저장</span>
+                </div>
+
+                <!-- 편집/미리보기 분할 -->
+                <div class="fe-split">
+                    <div class="fe-pane fe-pane-left">
+                        <div class="fe-pane-head">
+                            <i class="fa-solid fa-code"></i> HTML 소스
+                        </div>
+                        <div class="fe-pane-body">
+                            <textarea id="fe-source" spellcheck="false" wrap="off"
+                                      placeholder="<!DOCTYPE html>&#10;<html lang=&quot;ko&quot;>&#10;<head><meta charset=&quot;utf-8&quot;></head>&#10;<body>&#10;  <h1>기능설명</h1>&#10;</body>&#10;</html>"><%= htmlContent %></textarea>
+                        </div>
+                    </div>
+                    <div class="fe-pane fe-pane-right">
+                        <div class="fe-pane-head">
+                            <i class="fa-solid fa-eye"></i> 미리보기
+                            <span class="ms-auto" style="font-weight:400;font-size:.7rem;color:#a4adb8;">샌드박스 렌더링</span>
+                        </div>
+                        <div class="fe-pane-body">
+                            <iframe id="fe-preview"
+                                    sandbox="allow-scripts allow-forms allow-popups allow-modals"
+                                    referrerpolicy="no-referrer"
+                                    title="미리보기"></iframe>
+                            <div class="fe-preview-empty" id="fe-preview-empty">
+                                <i class="fa-regular fa-image" style="font-size:2rem;opacity:.45;"></i>
+                                <span>소스를 입력하면 이곳에서 바로 확인할 수 있습니다.</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var DOC_ID = <%= doc.id %>;
+    var INITIAL = document.getElementById('fe-source').value;
+    var API_BASE = '/feature/api/docs/' + DOC_ID;
+
+    var $source = document.getElementById('fe-source');
+    var $preview = document.getElementById('fe-preview');
+    var $previewEmpty = document.getElementById('fe-preview-empty');
+    var $len = document.getElementById('fe-len');
+    var $dirty = document.getElementById('fe-dirty');
+    var $title = document.getElementById('fe-title');
+    var $category = document.getElementById('fe-category');
+    var $description = document.getElementById('fe-description');
+    var $auto = document.getElementById('fe-auto');
+    var $fileInput = document.getElementById('fe-file-input');
+
+    var saved = {
+        source: INITIAL,
+        title: $title.value,
+        description: $description.value,
+        category: String(<%= JSON.stringify(doc.category_id === null || doc.category_id === undefined ? '' : doc.category_id) %>)
+    };
+
+    function esc(v) {
+        return String(v === null || v === undefined ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function notify(icon, title, text) {
+        if (typeof Swal !== 'undefined') {
+            return Swal.fire({ icon: icon, title: title, text: text || '', confirmButtonText: '확인' });
+        }
+        alert((title || '') + (text ? '\n' + text : ''));
+        return Promise.resolve();
+    }
+
+    function isDirty() {
+        return $source.value !== saved.source
+            || $title.value !== saved.title
+            || $description.value !== saved.description
+            || String($category.value) !== String(saved.category);
+    }
+
+    function refreshDirty() {
+        $dirty.classList.toggle('show', isDirty());
+        $len.textContent = String($source.value.length).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
+
+    /* ---------------- 미리보기 ---------------- */
+    function renderPreview() {
+        var html = $source.value;
+        if (!html.trim()) {
+            $preview.removeAttribute('srcdoc');
+            $preview.style.visibility = 'hidden';
+            $previewEmpty.style.display = 'flex';
+            return;
+        }
+        $previewEmpty.style.display = 'none';
+        $preview.style.visibility = 'visible';
+        // srcdoc 는 sandbox iframe 안에서만 실행된다 (부모 문서 접근 불가)
+        $preview.srcdoc = html;
+    }
+
+    var previewTimer = null;
+    function schedulePreview() {
+        if (!$auto.checked) return;
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(renderPreview, 400);
+    }
+
+    /* ---------------- 분류 목록 ---------------- */
+    function loadCategories() {
+        return fetch('/feature/api/categories', { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (rows) {
+                var list = rows || [];
+                function build(parentId, depth, out) {
+                    list.filter(function (c) { return String(c.parent_id || '') === String(parentId || ''); })
+                        .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko'); })
+                        .forEach(function (c) {
+                            out.push({ id: c.id, label: (depth ? '\u00A0\u00A0'.repeat(depth) + '└ ' : '') + c.name });
+                            build(c.id, depth + 1, out);
+                        });
+                    return out;
+                }
+                var flat = build('', 0, []);
+                $category.innerHTML = '<option value="">분류 선택</option>';
+                flat.forEach(function (o) {
+                    $category.insertAdjacentHTML('beforeend',
+                        '<option value="' + o.id + '">' + esc(o.label) + '</option>');
+                });
+                if (saved.category) $category.value = saved.category;
+                refreshDirty();
+            })
+            .catch(function () { /* 분류를 못 불러와도 편집은 가능 */ });
+    }
+
+    /* ---------------- 저장 ---------------- */
+    function save() {
+        var body = {
+            html_content: $source.value,
+            title: $title.value,
+            description: $description.value
+        };
+        if ($category.value) body.category_id = $category.value;
+
+        var btn = document.getElementById('fe-save');
+        btn.disabled = true;
+
+        fetch(API_BASE, {
+            method: 'PUT',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('저장 실패 (' + r.status + ')'));
+                    return b;
+                });
+            })
+            .then(function () {
+                saved = {
+                    source: $source.value,
+                    title: $title.value,
+                    description: $description.value,
+                    category: String($category.value)
+                };
+                refreshDirty();
+                renderPreview();
+                notify('success', '저장되었습니다', 'HTML 소스가 서버에 저장되었습니다.');
+            })
+            .catch(function (e) {
+                notify('error', '저장 실패', e.message);
+            })
+            .then(function () { btn.disabled = false; });
+    }
+
+    /* ---------------- HTML 파일 교체 ---------------- */
+    function replaceWithFile(file) {
+        if (!file) return;
+        var fd = new FormData();
+        fd.append('html_file', file);
+        fd.append('title', $title.value);
+        fd.append('description', $description.value);
+        if ($category.value) fd.append('category_id', $category.value);
+
+        fetch(API_BASE, { method: 'PUT', credentials: 'same-origin', body: fd })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('업로드 실패 (' + r.status + ')'));
+                    return b;
+                });
+            })
+            .then(function () {
+                // 서버에 반영된 원본을 다시 읽어 편집기에 채운다
+                return fetch(API_BASE, { credentials: 'same-origin' })
+                    .then(function (r) { return r.json(); })
+                    .then(function (doc) {
+                        var html = doc.html_content || '';
+                        $source.value = html;
+                        if (doc.source_filename) { /* 파일명은 서버가 보관 */ }
+                        saved.source = html;
+                        saved.title = $title.value;
+                        saved.description = $description.value;
+                        saved.category = String($category.value);
+                        renderPreview();
+                        refreshDirty();
+                        notify('success', '파일이 교체되었습니다', '원본 HTML을 불러왔습니다.');
+                    });
+            })
+            .catch(function (e) {
+                notify('error', '업로드 실패', e.message);
+            });
+    }
+
+    /* ---------------- 이벤트 ---------------- */
+    $source.addEventListener('input', function () { refreshDirty(); schedulePreview(); });
+    $title.addEventListener('input', refreshDirty);
+    $description.addEventListener('input', refreshDirty);
+    $category.addEventListener('change', refreshDirty);
+
+    // Tab 키 들여쓰기
+    $source.addEventListener('keydown', function (e) {
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            var s = $source.selectionStart, en = $source.selectionEnd;
+            $source.value = $source.value.slice(0, s) + '    ' + $source.value.slice(en);
+            $source.selectionStart = $source.selectionEnd = s + 4;
+            refreshDirty();
+            schedulePreview();
+        }
+    });
+
+    // Ctrl/⌘ + S 저장
+    document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+            e.preventDefault();
+            save();
+        }
+    });
+
+    document.getElementById('fe-save').addEventListener('click', save);
+    document.getElementById('fe-refresh-preview').addEventListener('click', renderPreview);
+
+    document.getElementById('fe-revert').addEventListener('click', function () {
+        if (!isDirty()) { notify('info', '변경 사항이 없습니다'); return; }
+        var restore = function () {
+            $source.value = saved.source;
+            $title.value = saved.title;
+            $description.value = saved.description;
+            $category.value = saved.category;
+            refreshDirty();
+            renderPreview();
+        };
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                icon: 'question', title: '되돌리시겠습니까?',
+                text: '마지막으로 저장한 상태로 복원합니다.',
+                showCancelButton: true, confirmButtonText: '되돌리기', cancelButtonText: '취소'
+            }).then(function (r) { if (r.isConfirmed) restore(); });
+        } else if (confirm('마지막 저장 상태로 되돌리시겠습니까?')) {
+            restore();
+        }
+    });
+
+    document.getElementById('fe-replace-file').addEventListener('click', function () {
+        $fileInput.value = '';
+        $fileInput.click();
+    });
+    $fileInput.addEventListener('change', function () {
+        replaceWithFile($fileInput.files && $fileInput.files[0]);
+    });
+
+    document.getElementById('fe-remove-html').addEventListener('click', function () {
+        var doRemove = function () {
+            fetch(API_BASE, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ remove_html: '1' })
+            })
+                .then(function (r) {
+                    return r.json().catch(function () { return {}; }).then(function (b) {
+                        if (!r.ok) throw new Error(b.message || '삭제 실패');
+                        return b;
+                    });
+                })
+                .then(function () {
+                    $source.value = '';
+                    saved.source = '';
+                    refreshDirty();
+                    renderPreview();
+                    notify('success', 'HTML 소스를 비웠습니다');
+                })
+                .catch(function (e) { notify('error', '실패', e.message); });
+        };
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                icon: 'warning', title: 'HTML 소스를 비우시겠습니까?',
+                text: '저장된 소스가 삭제됩니다. 이 작업은 되돌릴 수 없습니다.',
+                showCancelButton: true, confirmButtonText: '비우기', cancelButtonText: '취소',
+                confirmButtonColor: '#d33'
+            }).then(function (r) { if (r.isConfirmed) doRemove(); });
+        } else if (confirm('저장된 HTML 소스를 모두 지우시겠습니까?')) {
+            doRemove();
+        }
+    });
+
+    // 저장하지 않고 페이지를 떠날 때 경고
+    window.addEventListener('beforeunload', function (e) {
+        if (isDirty()) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+
+    /* ---------------- 초기화 ---------------- */
+    loadCategories();
+    refreshDirty();
+    renderPreview();
+})();
+</script>
+
+<%- include('../partials/footer') %>
