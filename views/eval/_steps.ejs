@@ -1,0 +1,23 @@
+<%
+    /* 단계 진행 표시 파셜
+       - sheet.chain / sheet.done / sheet.nextStage / sheet.myStage 사용
+       - stageMeta: evalController.STAGE_META
+    */
+    var _chain = sheet.chain || String(sheet.stages || '').split(',').filter(Boolean);
+    var _done = sheet.done || String(sheet.submitted_stages || '').split(',').filter(Boolean);
+    var _next = sheet.nextStage || _chain.filter(function (s) { return _done.indexOf(s) === -1; })[0] || null;
+    var _my = sheet.myStage || null;
+%>
+<span class="ev-steps">
+    <% _chain.forEach(function (st) { %>
+        <%
+            var meta = stageMeta[st] || { short: st, label: st };
+            var cls = 'ev-step';
+            if (_done.indexOf(st) !== -1) cls += ' done';
+            else if (_next === st) cls += ' now';
+            if (_my === st) cls += ' mine';
+        %>
+        <span class="<%= cls %>" title="<%= meta.label %>"><%= meta.short %></span>
+        <% if (st !== _chain[_chain.length - 1]) { %><i class="fa-solid fa-angle-right" style="font-size:.5rem;color:#c3cad4;"></i><% } %>
+    <% }); %>
+</span>

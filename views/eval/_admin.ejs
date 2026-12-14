@@ -1,0 +1,675 @@
+<%
+    /* 인사평가 관리 패널 (관리자 전용)
+       - 기간 / 평가항목 / 평가역할 / 등급표 / 평가서 생성
+    */
+%>
+<div class="row g-3">
+    <!-- ===================== 기간 관리 ===================== -->
+    <div class="col-12">
+        <div class="card card-outline card-primary ev-card mb-0">
+            <div class="card-header">
+                <h3 class="card-title"><i class="fa-solid fa-calendar-days me-1"></i>평가 기간</h3>
+                <div class="card-tools">
+                    <button type="button" class="btn btn-primary btn-sm" id="evp-add">
+                        <i class="fas fa-plus"></i> 기간 추가
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm ev-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:90px;">연도</th>
+                                <th>제목</th>
+                                <th style="width:120px;">상태</th>
+                                <th style="width:120px;">본인 마감</th>
+                                <th style="width:120px;">팀장 마감</th>
+                                <th style="width:120px;">본부장 마감</th>
+                                <th style="width:120px;">대표 마감</th>
+                                <th style="width:110px;" class="text-center">현재</th>
+                                <th style="width:120px;" class="text-center">관리</th>
+                            </tr>
+                        </thead>
+                        <tbody id="evp-tbody">
+                            <% if (!periods || !periods.length) { %>
+                                <tr><td colspan="9" class="ev-empty">등록된 평가 기간이 없습니다.</td></tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== 평가 항목 ===================== -->
+    <div class="col-12">
+        <div class="card card-outline card-success ev-card mb-0">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fa-solid fa-list-check me-1"></i>평가 항목
+                    <span class="text-muted ms-2" style="font-size:.74rem;font-weight:400;">
+                        정량·정성 항목을 textarea(서술형)로 등록합니다.
+                    </span>
+                </h3>
+                <div class="card-tools d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="evi-defaults">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> 예시 항목 채우기
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm" id="evi-add">
+                        <i class="fas fa-plus"></i> 항목 추가
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm ev-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:70px;">순서</th>
+                                <th style="width:90px;">구분</th>
+                                <th style="min-width:220px;">항목명 (textarea 라벨)</th>
+                                <th style="width:80px;">배점</th>
+                                <th style="width:80px;">가중치</th>
+                                <th style="width:70px;">필수</th>
+                                <th style="width:70px;">사용</th>
+                                <th style="width:130px;" class="text-center">관리</th>
+                            </tr>
+                        </thead>
+                        <tbody id="evi-tbody">
+                            <% if (!items || !items.length) { %>
+                                <tr><td colspan="8" class="ev-empty">평가 항목이 없습니다. <strong>예시 항목 채우기</strong>로 기본 3+1 항목을 생성할 수 있습니다.</td></tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== 평가 역할 (권한) ===================== -->
+    <div class="col-lg-6">
+        <div class="card card-outline card-warning ev-card mb-0">
+            <div class="card-header">
+                <h3 class="card-title"><i class="fa-solid fa-user-shield me-1"></i>평가 역할 (권한)</h3>
+                <div class="card-tools">
+                    <button type="button" class="btn btn-warning btn-sm" id="evr-add">
+                        <i class="fas fa-plus"></i> 역할 지정
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0" style="max-height:340px;overflow:auto;">
+                <table class="table table-sm ev-table mb-0">
+                    <thead>
+                        <tr>
+                            <th>이름</th>
+                            <th style="width:90px;">역할</th>
+                            <th style="width:110px;">부서</th>
+                            <th style="width:60px;" class="text-center">해제</th>
+                        </tr>
+                    </thead>
+                    <tbody id="evr-tbody">
+                        <tr><td colspan="4" class="ev-empty">평가 역할이 지정되지 않았습니다.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== 등급표 + 평가서 생성 ===================== -->
+    <div class="col-lg-6">
+        <div class="card card-outline card-info ev-card mb-3">
+            <div class="card-header">
+                <h3 class="card-title"><i class="fa-solid fa-ranking-star me-1"></i>등급 기준</h3>
+            </div>
+            <div class="card-body p-0" style="max-height:220px;overflow:auto;">
+                <table class="table table-sm ev-table mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width:60px;">등급</th>
+                            <th style="width:100px;">명칭</th>
+                            <th style="width:90px;">최소</th>
+                            <th style="width:90px;">최대</th>
+                            <th style="width:70px;" class="text-center">저장</th>
+                        </tr>
+                    </thead>
+                    <tbody id="evg-tbody">
+                        <tr><td colspan="5" class="ev-empty">기간을 선택하면 등급표가 표시됩니다.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card card-outline card-danger ev-card mb-0">
+            <div class="card-header">
+                <h3 class="card-title"><i class="fa-solid fa-users-gear me-1"></i>평가서 일괄 생성</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-2" style="font-size:.78rem;">
+                    재직 중인 전 직원에 대해 평가서를 생성합니다. 이미 생성된 대상자는 건너뜁니다.<br>
+                    팀장/본부장/대표 역할은 <strong>평가 역할</strong>에 지정된 사용자로 자동 배정됩니다.
+                </p>
+                <button type="button" class="btn btn-danger btn-sm" id="evs-generate">
+                    <i class="fa-solid fa-user-plus"></i> 이 기간 평가서 생성
+                </button>
+                <span class="ms-2 text-muted" style="font-size:.74rem;" id="evs-result"></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 기간 모달 -->
+<div class="modal fade" id="evp-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="evp-modal-title">평가 기간 추가</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="evp-id">
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label" style="font-size:.78rem;">연도 <span class="text-danger">*</span></label>
+                        <input type="number" class="form-control form-control-sm" id="evp-year" min="2000" max="2100">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" style="font-size:.78rem;">상태</label>
+                        <select class="form-select form-select-sm" id="evp-status">
+                            <option value="open">진행중</option>
+                            <option value="closed">마감</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" style="font-size:.78rem;">제목</label>
+                        <input type="text" class="form-control form-control-sm" id="evp-title" placeholder="예) 2026년 인사평가">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" style="font-size:.78rem;">본인 마감일</label>
+                        <input type="date" class="form-control form-control-sm" id="evp-self-due">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" style="font-size:.78rem;">팀장 마감일</label>
+                        <input type="date" class="form-control form-control-sm" id="evp-leader-due">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" style="font-size:.78rem;">본부장 마감일</label>
+                        <input type="date" class="form-control form-control-sm" id="evp-division-due">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" style="font-size:.78rem;">대표 마감일</label>
+                        <input type="date" class="form-control form-control-sm" id="evp-ceo-due">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                <button type="button" class="btn btn-primary btn-sm" id="evp-save">저장</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 항목 모달 -->
+<div class="modal fade" id="evi-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="evi-modal-title">평가 항목 추가</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="evi-id">
+                <div class="row g-2">
+                    <div class="col-md-8">
+                        <label class="form-label" style="font-size:.78rem;">항목명 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control form-control-sm" id="evi-name"
+                               placeholder="예) ① 해당 연도 주요 업무 및 성과">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" style="font-size:.78rem;">구분</label>
+                        <select class="form-select form-select-sm" id="evi-type">
+                            <option value="qual">정성평가</option>
+                            <option value="quant">정량평가</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" style="font-size:.78rem;">안내문 (guide)</label>
+                        <textarea class="form-control form-control-sm" id="evi-guide" rows="2"
+                                  placeholder="작성자가 참고할 안내 문구"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" style="font-size:.78rem;">placeholder (예시)</label>
+                        <textarea class="form-control form-control-sm" id="evi-placeholder" rows="2"></textarea>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label" style="font-size:.78rem;">배점</label>
+                        <input type="number" class="form-control form-control-sm" id="evi-max" value="100" min="1" max="1000">
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label" style="font-size:.78rem;">가중치</label>
+                        <input type="number" class="form-control form-control-sm" id="evi-weight" value="1" step="0.1" min="0.1">
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label" style="font-size:.78rem;">순서</label>
+                        <input type="number" class="form-control form-control-sm" id="evi-sort" value="0">
+                    </div>
+                    <div class="col-3 d-flex align-items-end">
+                        <div class="form-check mb-1">
+                            <input class="form-check-input" type="checkbox" id="evi-required" checked>
+                            <label class="form-check-label" for="evi-required" style="font-size:.78rem;">필수</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                <button type="button" class="btn btn-success btn-sm" id="evi-save">저장</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 역할 지정 모달 -->
+<div class="modal fade" id="evr-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">평가 역할 지정</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label" style="font-size:.78rem;">사용자 <span class="text-danger">*</span></label>
+                    <select class="form-select form-select-sm" id="evr-user"></select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" style="font-size:.78rem;">역할 <span class="text-danger">*</span></label>
+                    <select class="form-select form-select-sm" id="evr-role">
+                        <option value="team_leader">팀장 (팀원 평가)</option>
+                        <option value="division_head">본부장 (팀장 평가)</option>
+                        <option value="ceo">대표이사 (전 직원 평가)</option>
+                    </select>
+                </div>
+                <div class="alert alert-light border mb-0" style="font-size:.76rem;">
+                    <i class="fa-solid fa-circle-info me-1"></i>
+                    평가서 생성 시 역할에 따라 평가자가 자동 배정됩니다.
+                    팀장/본부장은 해당 사용자의 소속 부서를 기준으로 매칭됩니다.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                <button type="button" class="btn btn-warning btn-sm" id="evr-save">지정</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    var PERIOD_ID = <%= period ? period.id : 'null' %>;
+    var state = {
+        periods: <%- JSON.stringify((periods || []).map(function (p) {
+            return {
+                id: p.id, year: p.year, title: p.title, status: p.status, is_current: p.is_current,
+                self_due: p.self_due, leader_due: p.leader_due,
+                division_due: p.division_due, ceo_due: p.ceo_due
+            };
+        })).replace(/</g, '\\u003c') %>,
+        items: [], roles: [], grades: [], users: []
+    };
+
+    function esc(v) {
+        return String(v === null || v === undefined ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function api(url, options) {
+        return fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}))
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                    return b;
+                });
+            });
+    }
+    function notify(icon, title, text) {
+        if (typeof Swal !== 'undefined') {
+            return Swal.fire({ icon: icon, title: title, text: text || '', confirmButtonText: '확인' });
+        }
+        alert(title + (text ? '\n' + text : ''));
+        return Promise.resolve();
+    }
+    function confirmBox(title, text, okText) {
+        if (typeof Swal !== 'undefined') {
+            return Swal.fire({
+                icon: 'question', title: title, text: text,
+                showCancelButton: true, confirmButtonText: okText || '확인', cancelButtonText: '취소'
+            }).then(function (r) { return r.isConfirmed; });
+        }
+        return Promise.resolve(confirm(title));
+    }
+    var dstr = function (v) { return v ? String(v).slice(0, 10) : ''; };
+
+    /* ---------------- 기간 ---------------- */
+    function renderPeriods() {
+        var tb = document.getElementById('evp-tbody');
+        if (!state.periods.length) {
+            tb.innerHTML = '<tr><td colspan="9" class="ev-empty">등록된 평가 기간이 없습니다.</td></tr>';
+            return;
+        }
+        tb.innerHTML = state.periods.map(function (p) {
+            return '<tr>'
+                + '<td><strong>' + p.year + '</strong></td>'
+                + '<td>' + esc(p.title) + '</td>'
+                + '<td>' + (p.status === 'closed'
+                    ? '<span class="badge bg-secondary">마감</span>'
+                    : '<span class="badge bg-success">진행중</span>') + '</td>'
+                + '<td>' + (dstr(p.self_due) || '-') + '</td>'
+                + '<td>' + (dstr(p.leader_due) || '-') + '</td>'
+                + '<td>' + (dstr(p.division_due) || '-') + '</td>'
+                + '<td>' + (dstr(p.ceo_due) || '-') + '</td>'
+                + '<td class="text-center">' + (p.is_current ? '<i class="fa-solid fa-check text-success"></i>' : '<span class="text-muted">-</span>') + '</td>'
+                + '<td class="text-center">'
+                + '<button class="btn btn-outline-secondary btn-sm" data-pact="edit" data-id="' + p.id + '" title="수정"><i class="fa-solid fa-pen"></i></button> '
+                + '<button class="btn btn-outline-danger btn-sm" data-pact="del" data-id="' + p.id + '" title="삭제"><i class="fa-solid fa-trash"></i></button>'
+                + '</td></tr>';
+        }).join('');
+    }
+
+    function openPeriodModal(p) {
+        document.getElementById('evp-id').value = p ? p.id : '';
+        document.getElementById('evp-modal-title').textContent = p ? '평가 기간 수정' : '평가 기간 추가';
+        document.getElementById('evp-year').value = p ? p.year : new Date().getFullYear();
+        document.getElementById('evp-year').disabled = !!p;
+        document.getElementById('evp-title').value = p ? (p.title || '') : '';
+        document.getElementById('evp-status').value = p ? p.status : 'open';
+        document.getElementById('evp-self-due').value = p ? dstr(p.self_due) : '';
+        document.getElementById('evp-leader-due').value = p ? dstr(p.leader_due) : '';
+        document.getElementById('evp-division-due').value = p ? dstr(p.division_due) : '';
+        document.getElementById('evp-ceo-due').value = p ? dstr(p.ceo_due) : '';
+        new bootstrap.Modal(document.getElementById('evp-modal')).show();
+    }
+
+    document.getElementById('evp-add').addEventListener('click', function () { openPeriodModal(null); });
+
+    document.getElementById('evp-save').addEventListener('click', function () {
+        var id = document.getElementById('evp-id').value;
+        var body = {
+            title: document.getElementById('evp-title').value,
+            status: document.getElementById('evp-status').value,
+            self_due: document.getElementById('evp-self-due').value,
+            leader_due: document.getElementById('evp-leader-due').value,
+            division_due: document.getElementById('evp-division-due').value,
+            ceo_due: document.getElementById('evp-ceo-due').value
+        };
+        var req;
+        if (id) {
+            req = api('/eval/api/periods/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        } else {
+            body.year = document.getElementById('evp-year').value;
+            req = api('/eval/api/periods', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        }
+        req.then(function (r) {
+            notify('success', r.message || '저장되었습니다');
+            setTimeout(function () { window.location.reload(); }, 700);
+        }).catch(function (e) { notify('error', '실패', e.message); });
+    });
+
+    document.getElementById('evp-tbody').addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-pact]');
+        if (!btn) return;
+        var id = Number(btn.dataset.id);
+        var p = state.periods.filter(function (x) { return Number(x.id) === id; })[0];
+        if (!p) return;
+        if (btn.dataset.pact === 'edit') return openPeriodModal(p);
+        confirmBox('기간을 삭제하시겠습니까?', p.year + '년 기간을 삭제합니다. 평가서가 있으면 삭제할 수 없습니다.', '삭제')
+            .then(function (ok) {
+                if (!ok) return;
+                api('/eval/api/periods/' + id, { method: 'DELETE' })
+                    .then(function (r) { notify('success', r.message); setTimeout(function () { window.location.reload(); }, 700); })
+                    .catch(function (er) { notify('error', '삭제 실패', er.message); });
+            });
+    });
+
+    /* ---------------- 항목 ---------------- */
+    function renderItems() {
+        var tb = document.getElementById('evi-tbody');
+        if (!state.items.length) {
+            tb.innerHTML = '<tr><td colspan="8" class="ev-empty">평가 항목이 없습니다. <strong>예시 항목 채우기</strong>로 기본 3+1 항목을 생성할 수 있습니다.</td></tr>';
+            return;
+        }
+        tb.innerHTML = state.items.map(function (it) {
+            var typeBadge = it.item_type === 'quant'
+                ? '<span class="badge bg-primary">정량</span>'
+                : '<span class="badge bg-success">정성</span>';
+            return '<tr>'
+                + '<td>' + it.sort_order + '</td>'
+                + '<td>' + typeBadge + '</td>'
+                + '<td><div style="font-weight:700;">' + esc(it.name) + '</div>'
+                + (it.guide ? '<div class="ev-guide">' + esc(it.guide).slice(0, 90) + '</div>' : '') + '</td>'
+                + '<td>' + Number(it.max_score) + '</td>'
+                + '<td>' + Number(it.weight) + '</td>'
+                + '<td>' + (Number(it.is_required) ? '<i class="fa-solid fa-check text-danger"></i>' : '-') + '</td>'
+                + '<td>' + (Number(it.is_active) ? '<span class="badge bg-success">사용</span>' : '<span class="badge bg-secondary">미사용</span>') + '</td>'
+                + '<td class="text-center">'
+                + '<button class="btn btn-outline-secondary btn-sm" data-iact="edit" data-id="' + it.id + '"><i class="fa-solid fa-pen"></i></button> '
+                + '<button class="btn btn-outline-danger btn-sm" data-iact="del" data-id="' + it.id + '"><i class="fa-solid fa-trash"></i></button>'
+                + '</td></tr>';
+        }).join('');
+    }
+
+    function loadItems() {
+        if (!PERIOD_ID) { renderItems(); return Promise.resolve(); }
+        return api('/eval/api/items?period_id=' + PERIOD_ID).then(function (rows) {
+            state.items = rows || [];
+            renderItems();
+        }).catch(function () { });
+    }
+
+    function openItemModal(it) {
+        document.getElementById('evi-id').value = it ? it.id : '';
+        document.getElementById('evi-modal-title').textContent = it ? '평가 항목 수정' : '평가 항목 추가';
+        document.getElementById('evi-name').value = it ? it.name : '';
+        document.getElementById('evi-type').value = it ? it.item_type : 'qual';
+        document.getElementById('evi-guide').value = it ? (it.guide || '') : '';
+        document.getElementById('evi-placeholder').value = it ? (it.placeholder || '') : '';
+        document.getElementById('evi-max').value = it ? Number(it.max_score) : 100;
+        document.getElementById('evi-weight').value = it ? Number(it.weight) : 1;
+        document.getElementById('evi-sort').value = it ? it.sort_order : (state.items.length + 1);
+        document.getElementById('evi-required').checked = it ? !!Number(it.is_required) : true;
+        new bootstrap.Modal(document.getElementById('evi-modal')).show();
+    }
+
+    document.getElementById('evi-add').addEventListener('click', function () {
+        if (!PERIOD_ID) return notify('warning', '기간을 먼저 선택해 주세요');
+        openItemModal(null);
+    });
+
+    document.getElementById('evi-save').addEventListener('click', function () {
+        var id = document.getElementById('evi-id').value;
+        var body = {
+            name: document.getElementById('evi-name').value,
+            item_type: document.getElementById('evi-type').value,
+            guide: document.getElementById('evi-guide').value,
+            placeholder: document.getElementById('evi-placeholder').value,
+            max_score: document.getElementById('evi-max').value,
+            weight: document.getElementById('evi-weight').value,
+            sort_order: document.getElementById('evi-sort').value,
+            is_required: document.getElementById('evi-required').checked ? 1 : 0
+        };
+        var req;
+        if (id) {
+            req = api('/eval/api/items/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        } else {
+            body.period_id = PERIOD_ID;
+            req = api('/eval/api/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        }
+        req.then(function (r) {
+            bootstrap.Modal.getInstance(document.getElementById('evi-modal')).hide();
+            notify('success', r.message || '저장되었습니다');
+            loadItems();
+        }).catch(function (e) { notify('error', '실패', e.message); });
+    });
+
+    document.getElementById('evi-defaults').addEventListener('click', function () {
+        if (!PERIOD_ID) return notify('warning', '기간을 먼저 선택해 주세요');
+        confirmBox('예시 평가항목을 등록할까요?',
+            '① 주요 업무 및 성과, ② 어려움 및 개선 의견, ③ 차년도 목표 및 역량 개발 계획 + 정량 목표 항목이 생성됩니다.',
+            '등록')
+            .then(function (ok) {
+                if (!ok) return;
+                api('/eval/api/items/defaults', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ period_id: PERIOD_ID })
+                }).then(function (r) {
+                    notify('success', r.message);
+                    loadItems();
+                }).catch(function (e) { notify('error', '실패', e.message); });
+            });
+    });
+
+    document.getElementById('evi-tbody').addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-iact]');
+        if (!btn) return;
+        var id = Number(btn.dataset.id);
+        var it = state.items.filter(function (x) { return Number(x.id) === id; })[0];
+        if (!it) return;
+        if (btn.dataset.iact === 'edit') return openItemModal(it);
+        confirmBox('항목을 삭제하시겠습니까?', it.name, '삭제').then(function (ok) {
+            if (!ok) return;
+            api('/eval/api/items/' + id, { method: 'DELETE' })
+                .then(function (r) { notify('success', r.message); loadItems(); })
+                .catch(function (er) { notify('error', '삭제 실패', er.message); });
+        });
+    });
+
+    /* ---------------- 역할 ---------------- */
+    function loadRoles() {
+        return api('/eval/api/roles').then(function (rows) {
+            state.roles = rows || [];
+            var tb = document.getElementById('evr-tbody');
+            if (!state.roles.length) {
+                tb.innerHTML = '<tr><td colspan="4" class="ev-empty">평가 역할이 지정되지 않았습니다.</td></tr>';
+                return;
+            }
+            var label = { team_leader: '팀장', division_head: '본부장', ceo: '대표이사' };
+            var color = { team_leader: 'info', division_head: 'warning', ceo: 'danger' };
+            tb.innerHTML = state.roles.map(function (r) {
+                return '<tr>'
+                    + '<td>' + esc(r.name) + '</td>'
+                    + '<td><span class="badge bg-' + (color[r.eval_role] || 'secondary') + '">' + (label[r.eval_role] || r.eval_role) + '</span></td>'
+                    + '<td>' + esc(r.dept_name || '-') + '</td>'
+                    + '<td class="text-center"><button class="btn btn-outline-danger btn-sm" data-ract="del" data-id="' + r.id + '"><i class="fa-solid fa-xmark"></i></button></td>'
+                    + '</tr>';
+            }).join('');
+        }).catch(function () { });
+    }
+
+    document.getElementById('evr-add').addEventListener('click', function () {
+        var sel = document.getElementById('evr-user');
+        if (!state.users.length) {
+            return api('/eval/api/users').then(function (rows) {
+                state.users = rows || [];
+                fillUserSelect();
+                new bootstrap.Modal(document.getElementById('evr-modal')).show();
+            });
+        }
+        fillUserSelect();
+        new bootstrap.Modal(document.getElementById('evr-modal')).show();
+    });
+
+    function fillUserSelect() {
+        var sel = document.getElementById('evr-user');
+        sel.innerHTML = state.users.map(function (u) {
+            return '<option value="' + u.id + '">' + esc(u.name) + ' (' + esc(u.dept_name || '부서없음') + ')</option>';
+        }).join('');
+    }
+
+    document.getElementById('evr-save').addEventListener('click', function () {
+        var body = {
+            user_id: document.getElementById('evr-user').value,
+            eval_role: document.getElementById('evr-role').value
+        };
+        api('/eval/api/roles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+            .then(function (r) {
+                bootstrap.Modal.getInstance(document.getElementById('evr-modal')).hide();
+                notify('success', r.message);
+                loadRoles();
+            })
+            .catch(function (e) { notify('error', '실패', e.message); });
+    });
+
+    document.getElementById('evr-tbody').addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-ract]');
+        if (!btn) return;
+        confirmBox('역할을 해제하시겠습니까?', '', '해제').then(function (ok) {
+            if (!ok) return;
+            api('/eval/api/roles/' + btn.dataset.id, { method: 'DELETE' })
+                .then(function (r) { notify('success', r.message); loadRoles(); })
+                .catch(function (er) { notify('error', '실패', er.message); });
+        });
+    });
+
+    /* ---------------- 등급표 ---------------- */
+    function loadGrades() {
+        if (!PERIOD_ID) return Promise.resolve();
+        return api('/eval/api/grades?period_id=' + PERIOD_ID).then(function (rows) {
+            state.grades = rows || [];
+            var tb = document.getElementById('evg-tbody');
+            if (!state.grades.length) {
+                tb.innerHTML = '<tr><td colspan="5" class="ev-empty">등급표가 없습니다.</td></tr>';
+                return;
+            }
+            tb.innerHTML = state.grades.map(function (g) {
+                return '<tr data-gid="' + g.id + '">'
+                    + '<td><span class="ev-grade-chip" style="background:' + (g.color || '#2563eb') + '">' + esc(g.code) + '</span></td>'
+                    + '<td><input class="form-control form-control-sm" data-g="name" value="' + esc(g.name) + '" style="min-width:70px;"></td>'
+                    + '<td><input type="number" class="form-control form-control-sm" data-g="min_score" value="' + Number(g.min_score) + '" step="0.01"></td>'
+                    + '<td><input type="number" class="form-control form-control-sm" data-g="max_score" value="' + Number(g.max_score) + '" step="0.01"></td>'
+                    + '<td class="text-center"><button class="btn btn-outline-primary btn-sm" data-gact="save" data-id="' + g.id + '"><i class="fa-solid fa-floppy-disk"></i></button></td>'
+                    + '</tr>';
+            }).join('');
+        }).catch(function () { });
+    }
+
+    document.getElementById('evg-tbody').addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-gact]');
+        if (!btn) return;
+        var tr = btn.closest('tr');
+        var body = {
+            name: tr.querySelector('[data-g="name"]').value,
+            min_score: tr.querySelector('[data-g="min_score"]').value,
+            max_score: tr.querySelector('[data-g="max_score"]').value
+        };
+        api('/eval/api/grades/' + btn.dataset.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+            .then(function (r) { notify('success', r.message); })
+            .catch(function (er) { notify('error', '실패', er.message); });
+    });
+
+    /* ---------------- 평가서 생성 ---------------- */
+    document.getElementById('evs-generate').addEventListener('click', function () {
+        if (!PERIOD_ID) return notify('warning', '기간을 먼저 선택해 주세요');
+        confirmBox('평가서를 생성할까요?',
+            '재직 중인 전 직원에 대해 평가서를 생성합니다. 이미 생성된 대상자는 건너뜁니다.', '생성')
+            .then(function (ok) {
+                if (!ok) return;
+                api('/eval/api/sheets/generate', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ period_id: PERIOD_ID })
+                }).then(function (r) {
+                    document.getElementById('evs-result').textContent = r.message;
+                    notify('success', r.message).then(function () { window.location.reload(); });
+                }).catch(function (e) { notify('error', '실패', e.message); });
+            });
+    });
+
+    /* ---------------- 초기 ---------------- */
+    renderPeriods();
+    loadItems();
+    loadRoles();
+    loadGrades();
+})();
+</script>

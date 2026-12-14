@@ -1,0 +1,150 @@
+# 제이원아이티 업무지원 (PMS)
+
+사내 업무지원 포털. Express 5 + EJS + MySQL(mysql2) 기반이며, AdminLTE 4 테마를 사용합니다.
+
+## 스택
+
+| 구분 | 내용 |
+|---|---|
+| 런타임 | Node.js / Express 5.1 |
+| 뷰 | EJS 3.1 + AdminLTE 4.0.0-beta1 (CDN) |
+| DB | MySQL (mysql2/promise pool, `config/db.js`) |
+| 인증 | express-session + bcryptjs, `middleware/auth.js` (`isAuthenticated`, `isAdmin`) |
+| 파일 | multer 2.x |
+| 기타 | SweetAlert2, DataTables, jsTree, xlsx |
+
+## 실행
+
+```bash
+npm install
+# config/db.js 에 DB 접속 정보 설정 (gitignore 대상)
+node app.js          # 또는 pm2 start ecosystem.config.cjs
+```
+
+로그인: `POST /login` (`email`, `password`)
+
+---
+
+## 신규 모듈: 인사평가 (`/eval`)
+
+### 개요
+연도별 인사평가를 **본인평가 → 팀장평가 → 본부장평가 → 대표이사평가** 순으로 진행하고,
+마지막 단계 제출 시 점수와 등급이 확정됩니다.
+
+### 권한 구조
+기존 `tb_user.role`(admin/user)은 건드리지 않고, 평가 역할은 `tb_eval_roles`에 별도 저장합니다.
+
+| 평가 역할 | 코드 | 평가 범위 |
+|---|---|---|
+| 팀장 | `team_leader` | 팀원 |
+| 본부장 | `division_head` | 팀장까지 |
+| 대표이사 | `ceo` | 전 직원 |
+
+`tb_user.role='admin'` 이면서 평가 역할이 없는 계정은 평가대상에서 자동 제외됩니다.
+
+### 단계 체인 (`tb_eval_sheets.stages`)
+
+| 직책 레벨 | 체인 |
+|---|---|
+| 1 팀원 | `self, leader, division, ceo` |
+| 2 팀장 | `self, division, ceo` |
+| 3 본부장 | `self, ceo` |
+| 4 대표이사 | `self` |
+
+체인에 실제 담당자 ID가 없으면 해당 단계는 자동 생략됩니다.
+각 단계는 앞 단계가 완료되어야 제출할 수 있고, 담당자 본인만 제출할 수 있습니다(403).
+
+### 평가 항목
+관리자가 **정량(quant) / 정성(qual)** 구분으로 등록하며 입력은 textarea 형식입니다.
+"예시 항목 채우기" 로 아래 4개가 기본 생성됩니다.
+
+1. ① 해당 연도 주요 업무 및 성과 (정성, 가중치 2)
+2. ② 업무 수행 과정의 어려움 및 개선 의견 (정성, 가중치 1)
+3. ③ 차년도 업무 목표 및 역량 개발 계획 (정성, 가중치 1)
+4. 정량 목표 달성률 (정량, 가중치 3)
+
+점수 계산: `Σ(점수 × 가중치) / Σ(최대점수 × 가중치) × 100` (소수 2자리)
+
+### 등급
+`tb_eval_grades` 의 구간(min_score ~ max_score)으로 자동 판정. 기본값:
+
+| 등급 | 명칭 | 구간 |
+|---|---|---|
+| S | 탁월 | 90 ~ 100 |
+| A | 우수 | 80 ~ 89.99 |
+| B | 양호 | 70 ~ 79.99 |
+| C | 보통 | 60 ~ 69.99 |
+| D | 미흡 | 0 ~ 59.99 |
+
+관리자는 결과 화면에서 등급을 수동 조정(`grade_override`)할 수 있습니다.
+
+### 화면 / API
+
+| 경로 | 설명 |
+|---|---|
+| `GET /eval` | 메인 (내 평가 / 평가 대상 / 전체 현황 / 기간·항목 관리 탭) |
+| `GET /eval?period_id=` | 연도(기간) 전환 |
+| `GET /eval/sheet/:id` | 평가서 작성·조회 |
+| `GET /eval/result/:id` | 결과 리포트 (인쇄 지원) |
+| `POST /eval/api/sheets/:id/save` | 답변 임시 저장 |
+| `POST /eval/api/sheets/:id/submit` | 단계 제출 |
+| `POST /eval/api/sheets/:id/grade` | 등급 수동 지정 (admin) |
+| `POST /eval/api/sheets/:id/reopen` | 확정 취소 (admin) |
+| `DELETE /eval/api/sheets/:id` | 평가서 삭제 (admin) |
+| `POST /eval/api/sheets/generate` | 평가서 일괄 생성 (admin) |
+| `GET/POST/PUT/DELETE /eval/api/periods[/:id]` | 평가 기간 CRUD |
+| `GET/POST/PUT/DELETE /eval/api/items[/:id]` | 평가 항목 CRUD |
+| `POST /eval/api/items/defaults` | 예시 항목 일괄 생성 |
+| `GET/POST/DELETE /eval/api/roles[/:id]` | 평가 역할 CRUD |
+| `GET /eval/api/grades`, `PUT /eval/api/grades/:id` | 등급 기준 |
+| `GET /eval/api/users` | 사용자 목록 |
+
+### 데이터 모델 (6개 테이블)
+
+| 테이블 | 용도 |
+|---|---|
+| `tb_eval_periods` | 평가 기간(연도), 단계별 마감일, `is_current` |
+| `tb_eval_items` | 평가 항목 (period별, 정량/정성, 가중치, textarea) |
+| `tb_eval_roles` | 평가 역할 (user_id + eval_role UNIQUE) |
+| `tb_eval_sheets` | 평가서 (period + evaluatee UNIQUE), 단계별 총점/제출시각, 최종 등급 |
+| `tb_eval_answers` | 항목별 답변·점수 (sheet + item + stage UNIQUE) |
+| `tb_eval_grades` | 등급 구간 기준 |
+
+### 운영 반영 (필수)
+프로덕션 DB에 아래 DDL을 먼저 적용해야 합니다.
+
+```bash
+mysql -u <user> -p <db> < create_eval_tables.sql
+```
+
+적용 후 서버를 재시작하면 `/eval` 메뉴가 사이드바에 표시됩니다.
+
+---
+
+## 신규 모듈: 기능설명 (`/feature`)
+
+업로드한 HTML 문서를 분류 트리(jsTree)로 관리하고, 샌드박스 iframe으로 바로 볼 수 있습니다.
+
+| 경로 | 설명 |
+|---|---|
+| `GET /feature` | 분류 트리 + 문서 목록 |
+| `GET /feature/view/:id` | 바로 보기 (sandbox iframe) |
+| `GET /feature/edit/:id` | 소스 편집 + 라이브 프리뷰 |
+| `GET /feature/raw/:id` | 원본 HTML (CSP `sandbox`) |
+
+테이블: `tb_feature_categories`, `tb_feature_docs`. DDL은 `create_feature_tables.sql`.
+
+---
+
+## 미구현 / 다음 단계
+
+- 인사평가: 다단계 결재 알림(메일), 평가 진행률 대시보드, 연도별 추이 그래프
+- 인사평가: 항목별 배점 상한 검증(입력 단계 clamp)은 서버에서만 처리, UI 힌트 보강 필요
+- 기능설명: 문서 버전 관리, 첨부 이미지 별도 업로드
+- 공통: 다크모드에서 DataTable 본문 셀 배경 대비 개선(`public/css/dark-mode.css`)
+
+## 변경 이력
+
+- 기능설명 모듈 신규 추가 (분류 트리 + HTML 업로드/바로 보기/소스 수정)
+- 인사평가 모듈 신규 추가 (정량·정성 항목, 본인→팀장→본부장→대표이사 순차 평가, 등급 자동 판정)
+- `tb_user.team` 컬럼 제거 (팀은 부서로만 판정)

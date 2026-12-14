@@ -1,0 +1,409 @@
+<%- include('../partials/header') %>
+<%- include('../partials/sidebar') %>
+
+<style>
+    /* ===== 인사평가 페이지 전용 스타일 (.eval-page 스코프) ===== */
+    .eval-page .ev-tabs { border-bottom: 1px solid #e6eaf0; margin-bottom: .9rem; }
+    .eval-page .ev-tab {
+        display: inline-flex; align-items: center; gap: .35rem;
+        padding: .5rem .85rem; font-size: .86rem; font-weight: 700;
+        color: #6c7783; border: 0; background: transparent;
+        border-bottom: 2px solid transparent; cursor: pointer;
+    }
+    .eval-page .ev-tab:hover { color: #2563eb; }
+    .eval-page .ev-tab.active { color: #2563eb; border-bottom-color: #2563eb; }
+    .eval-page .ev-tab .badge { font-size: .66rem; }
+
+    .eval-page .ev-card { margin-bottom: 1rem; }
+    .eval-page .ev-stat {
+        border: 1px solid #e6eaf0; border-radius: .5rem; padding: .6rem .8rem;
+        background: #fbfcfe; min-width: 0;
+    }
+    .eval-page .ev-stat-label { font-size: .7rem; color: #8b93a0; font-weight: 700; }
+    .eval-page .ev-stat-value { font-size: 1.15rem; font-weight: 800; color: #24344d; line-height: 1.25; }
+
+    .eval-page .ev-table { font-size: .82rem; }
+    .eval-page .ev-table thead th {
+        white-space: nowrap; vertical-align: middle; font-size: .76rem;
+        color: #5d6673; background: #f6f8fa; border-bottom: 1px solid #e6eaf0;
+    }
+    .eval-page .ev-table td { vertical-align: middle; }
+    .eval-page .ev-name { font-weight: 700; color: #24344d; }
+
+    /* 단계 진행 표시 */
+    .eval-page .ev-steps { display: inline-flex; align-items: center; gap: .18rem; }
+    .eval-page .ev-step {
+        font-size: .64rem; font-weight: 700; border-radius: 1rem;
+        padding: .06rem .4rem; border: 1px solid #e2e7ee;
+        background: #f4f6f9; color: #98a1ad; white-space: nowrap;
+    }
+    .eval-page .ev-step.done { background: #e8f5ec; border-color: #bfe3cb; color: #1a7a3e; }
+    .eval-page .ev-step.now { background: #fff4e0; border-color: #ffd899; color: #a15c00; }
+    .eval-page .ev-step.mine { box-shadow: 0 0 0 2px #cfe0f7; }
+
+    .eval-page .ev-item-row td { vertical-align: top; }
+    .eval-page .ev-guide { font-size: .72rem; color: #8b93a0; }
+
+    .eval-page .ev-empty { text-align: center; color: #a9b1bc; padding: 2.2rem 1rem; font-size: .85rem; }
+    .eval-page .ev-pane { display: none; }
+    .eval-page .ev-pane.active { display: block; }
+
+    .eval-page .ev-grade-chip {
+        display: inline-block; font-size: .7rem; font-weight: 800;
+        border-radius: .3rem; padding: .06rem .42rem; color: #fff;
+    }
+
+    .eval-page.dark-mode .ev-tabs { border-bottom-color: #474747; }
+    .eval-page.dark-mode .ev-tab { color: #9aa5b4; }
+    .eval-page.dark-mode .ev-tab.active { color: #79b8ff; border-bottom-color: #79b8ff; }
+    .eval-page.dark-mode .ev-stat { background: #333; border-color: #474747; }
+    .eval-page.dark-mode .ev-stat-value { color: #e8ecf2; }
+    .eval-page.dark-mode .ev-table thead th { background: #3a3a3a; color: #9aa5b4; border-bottom-color: #474747; }
+    .eval-page.dark-mode .ev-name { color: #e8ecf2; }
+    .eval-page.dark-mode .ev-step { background: #3a3a3a; border-color: #474747; color: #9aa5b4; }
+</style>
+
+<main class="app-main">
+    <div class="app-content-header">
+        <div class="container-fluid">
+            <div class="row align-items-center gy-2">
+                <div class="col-md-6">
+                    <h3 class="mb-0"><i class="fa-solid fa-clipboard-check me-2"></i>인사평가</h3>
+                    <div class="text-muted mt-1" style="font-size:.78rem;">
+                        본인평가 → 팀장평가 → 본부장평가 → 대표이사평가 순으로 진행되며, 마지막 단계 제출 시 등급이 확정됩니다.
+                    </div>
+                </div>
+                <div class="col-md-6 d-flex justify-content-end align-items-center gap-2">
+                    <label class="form-label mb-0" style="font-size:.78rem;">평가 기간</label>
+                    <select id="ev-period" class="form-select form-select-sm" style="width:auto;min-width:170px;">
+                        <% if (!periods.length) { %>
+                            <option value="">등록된 기간 없음</option>
+                        <% } %>
+                        <% periods.forEach(function (p) { %>
+                            <option value="<%= p.id %>" <%= (period && period.id === p.id) ? 'selected' : '' %>>
+                                <%= p.year %>년<%= p.is_current ? ' (진행)' : '' %><%= p.status === 'closed' ? ' [마감]' : '' %>
+                            </option>
+                        <% }); %>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-content">
+        <div class="container-fluid">
+
+            <% if (!period) { %>
+                <div class="alert alert-warning">
+                    <i class="fa-solid fa-triangle-exclamation me-1"></i>
+                    등록된 평가 기간이 없습니다.
+                    <% if (currentUser.role === 'admin') { %>
+                        아래 <strong>기간 · 항목 관리</strong> 탭에서 평가 기간을 먼저 만들어 주세요.
+                    <% } else { %>
+                        관리자에게 평가 기간 개설을 요청해 주세요.
+                    <% } %>
+                </div>
+            <% } else { %>
+
+            <!-- 요약 -->
+            <div class="row g-2 mb-3">
+                <div class="col-6 col-lg-3">
+                    <div class="ev-stat">
+                        <div class="ev-stat-label">내 평가서</div>
+                        <div class="ev-stat-value"><%= mySheets.length %>건</div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="ev-stat">
+                        <div class="ev-stat-label">내가 평가할 건</div>
+                        <div class="ev-stat-value"><%= pending.filter(function (s) { return s.canAct; }).length %>건</div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="ev-stat">
+                        <div class="ev-stat-label">내 평가 역할</div>
+                        <div class="ev-stat-value" style="font-size:.88rem;padding-top:.2rem;">
+                            <% if (!actor.roles.length) { %>평가대상자<% } else { %>
+                                <%= actor.roles.map(function (r) { return roleLabel[r] || r; }).join(' · ') %>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="ev-stat">
+                        <div class="ev-stat-label">기간 상태</div>
+                        <div class="ev-stat-value" style="font-size:.95rem;padding-top:.15rem;">
+                            <%= period.status === 'closed' ? '마감' : '진행중' %>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 탭 -->
+            <div class="ev-tabs">
+                <button type="button" class="ev-tab active" data-pane="mine">
+                    <i class="fa-solid fa-user-pen"></i> 내 평가
+                </button>
+                <button type="button" class="ev-tab" data-pane="pending">
+                    <i class="fa-solid fa-user-check"></i> 평가 대상
+                    <% if (pending.filter(function (s) { return s.canAct; }).length) { %>
+                        <span class="badge bg-danger"><%= pending.filter(function (s) { return s.canAct; }).length %></span>
+                    <% } %>
+                </button>
+                <% if (currentUser.role === 'admin') { %>
+                <button type="button" class="ev-tab" data-pane="all">
+                    <i class="fa-solid fa-table-list"></i> 전체 현황
+                </button>
+                <button type="button" class="ev-tab" data-pane="admin">
+                    <i class="fa-solid fa-gear"></i> 기간 · 항목 관리
+                </button>
+                <% } %>
+            </div>
+
+            <!-- ============ 내 평가 ============ -->
+            <div class="ev-pane active" id="ev-pane-mine">
+                <div class="card card-primary card-outline ev-card">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fa-solid fa-user-pen me-1"></i>내 평가서</h3>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover ev-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>연도</th>
+                                        <th>대상자</th>
+                                        <th style="min-width:230px;">진행 단계</th>
+                                        <th>현재 단계</th>
+                                        <th>최종 점수</th>
+                                        <th>등급</th>
+                                        <th style="width:150px;" class="text-center">관리</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% if (!mySheets.length) { %>
+                                        <tr><td colspan="7" class="ev-empty">내 평가서가 없습니다. 관리자가 평가서를 생성하면 표시됩니다.</td></tr>
+                                    <% } %>
+                                    <% mySheets.forEach(function (s) { %>
+                                        <tr>
+                                            <td><%= period.year %></td>
+                                            <td class="ev-name"><%= s.evaluatee_display_name || '-' %></td>
+                                            <td><%- include('_steps', { sheet: s, stageMeta: stageMeta, userId: currentUser.id, stageOwnerFn: null }) %></td>
+                                            <td><%= stageMeta[s.nextStage] ? stageMeta[s.nextStage].label : '확정' %></td>
+                                            <td>
+                                                <% if (s.finalScore !== null && s.finalScore !== undefined) { %>
+                                                    <strong><%= Number(s.finalScore).toFixed(1) %></strong>
+                                                <% } else { %>-<% } %>
+                                            </td>
+                                            <td>
+                                                <% var g = s.grade_override || s.final_grade; %>
+                                                <% if (g) { %>
+                                                    <span class="ev-grade-chip" style="background:#2563eb;"><%= g %></span>
+                                                <% } else { %>-<% } %>
+                                            </td>
+                                            <td class="text-center">
+                                                <% if (s.myStage) { %>
+                                                    <a class="btn btn-primary btn-sm" href="/eval/sheet/<%= s.id %>?stage=<%= s.myStage %>">
+                                                        <i class="fa-solid fa-pen"></i> 작성
+                                                    </a>
+                                                <% } else { %>
+                                                    <a class="btn btn-outline-secondary btn-sm" href="/eval/sheet/<%= s.id %>">
+                                                        <i class="fa-solid fa-eye"></i> 보기
+                                                    </a>
+                                                <% } %>
+                                                <% if (s.status === 'finalized') { %>
+                                                    <a class="btn btn-outline-success btn-sm" href="/eval/result/<%= s.id %>">결과</a>
+                                                <% } %>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ============ 평가 대상 ============ -->
+            <div class="ev-pane" id="ev-pane-pending">
+                <div class="card card-outline card-info ev-card">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fa-solid fa-user-check me-1"></i>내가 평가해야 하는 대상</h3>
+                        <div class="card-tools">
+                            <span class="text-muted" style="font-size:.76rem;">
+                                팀장은 팀원을, 본부장은 팀장까지, 대표이사는 전 직원을 평가합니다.
+                            </span>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover ev-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>대상자</th>
+                                        <th>부서</th>
+                                        <th>직책</th>
+                                        <th style="min-width:230px;">진행 단계</th>
+                                        <th>내 단계</th>
+                                        <th>최종 점수</th>
+                                        <th style="width:120px;" class="text-center">관리</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% if (!pending.length) { %>
+                                        <tr><td colspan="7" class="ev-empty">평가할 대상이 없습니다.</td></tr>
+                                    <% } %>
+                                    <% pending.forEach(function (s) { %>
+                                        <tr>
+                                            <td class="ev-name"><%= s.evaluatee_display_name || '-' %></td>
+                                            <td><%= s.dept_name || '-' %></td>
+                                            <td><%= levelLabel[s.eval_level] || '-' %></td>
+                                            <td><%- include('_steps', { sheet: s, stageMeta: stageMeta, userId: currentUser.id, stageOwnerFn: null }) %></td>
+                                            <td>
+                                                <% if (s.myStage) { %>
+                                                    <span class="badge bg-warning text-dark"><%= stageMeta[s.myStage].label %></span>
+                                                <% } else { %>
+                                                    <span class="text-muted">-</span>
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <% if (s.finalScore !== null && s.finalScore !== undefined) { %>
+                                                    <strong><%= Number(s.finalScore).toFixed(1) %></strong>
+                                                <% } else { %>-<% } %>
+                                            </td>
+                                            <td class="text-center">
+                                                <% if (s.myStage) { %>
+                                                    <a class="btn btn-warning btn-sm" href="/eval/sheet/<%= s.id %>?stage=<%= s.myStage %>">
+                                                        <i class="fa-solid fa-pen"></i> 평가
+                                                    </a>
+                                                <% } else { %>
+                                                    <a class="btn btn-outline-secondary btn-sm" href="/eval/sheet/<%= s.id %>">
+                                                        <i class="fa-solid fa-eye"></i> 보기
+                                                    </a>
+                                                <% } %>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <% if (currentUser.role === 'admin') { %>
+            <!-- ============ 전체 현황 (관리자) ============ -->
+            <div class="ev-pane" id="ev-pane-all">
+                <div class="card card-outline card-secondary ev-card">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fa-solid fa-table-list me-1"></i>전체 평가 현황</h3>
+                        <div class="card-tools d-flex align-items-center gap-2">
+                            <a class="btn btn-outline-primary btn-sm" href="/eval/result/<%= 0 %>" style="display:none;"></a>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="ev-reload">
+                                <i class="fas fa-sync-alt"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover ev-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>대상자</th>
+                                        <th>부서</th>
+                                        <th>직책</th>
+                                        <th style="min-width:240px;">진행 단계</th>
+                                        <th>본인</th>
+                                        <th>팀장</th>
+                                        <th>본부장</th>
+                                        <th>대표</th>
+                                        <th>최종</th>
+                                        <th>등급</th>
+                                        <th style="width:100px;" class="text-center">관리</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% if (!allSheets.length) { %>
+                                        <tr><td colspan="11" class="ev-empty">생성된 평가서가 없습니다. <strong>기간 · 항목 관리</strong> 탭에서 평가서를 생성해 주세요.</td></tr>
+                                    <% } %>
+                                    <% allSheets.forEach(function (s) { %>
+                                        <tr>
+                                            <td class="ev-name"><%= s.evaluatee_display_name || '-' %></td>
+                                            <td><%= s.dept_name || '-' %></td>
+                                            <td><%= levelLabel[s.eval_level] || '-' %></td>
+                                            <td><%- include('_steps', { sheet: s, stageMeta: stageMeta, userId: currentUser.id, stageOwnerFn: null }) %></td>
+                                            <td><%= s.self_total !== null ? Number(s.self_total).toFixed(1) : '-' %></td>
+                                            <td><%= s.leader_total !== null ? Number(s.leader_total).toFixed(1) : '-' %></td>
+                                            <td><%= s.division_total !== null ? Number(s.division_total).toFixed(1) : '-' %></td>
+                                            <td><%= s.ceo_total !== null ? Number(s.ceo_total).toFixed(1) : '-' %></td>
+                                            <td><strong><%= s.final_total !== null ? Number(s.final_total).toFixed(1) : '-' %></strong></td>
+                                            <td>
+                                                <% var g = s.grade_override || s.final_grade; %>
+                                                <% if (g) { %>
+                                                    <span class="ev-grade-chip" style="background:#2563eb;"><%= g %></span>
+                                                <% } else { %>-<% } %>
+                                            </td>
+                                            <td class="text-center">
+                                                <a class="btn btn-outline-secondary btn-sm" href="/eval/sheet/<%= s.id %>">
+                                                    <i class="fa-solid fa-eye"></i>
+                                                </a>
+                                                <% if (s.status === 'finalized') { %>
+                                                    <a class="btn btn-outline-success btn-sm" href="/eval/result/<%= s.id %>">결과</a>
+                                                <% } %>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ============ 기간 · 항목 관리 (관리자) ============ -->
+            <div class="ev-pane" id="ev-pane-admin">
+                <%- include('_admin', { period: period, periods: periods, items: items }) %>
+            </div>
+            <% } %>
+
+            <% } %>
+        </div>
+    </div>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    // 탭 전환
+    document.querySelectorAll('.ev-tab').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.querySelectorAll('.ev-tab').forEach(function (b) { b.classList.remove('active'); });
+            document.querySelectorAll('.ev-pane').forEach(function (p) { p.classList.remove('active'); });
+            btn.classList.add('active');
+            var pane = document.getElementById('ev-pane-' + btn.dataset.pane);
+            if (pane) pane.classList.add('active');
+        });
+    });
+
+    // 기간 전환
+    var periodSel = document.getElementById('ev-period');
+    if (periodSel) {
+        periodSel.addEventListener('change', function () {
+            var v = periodSel.value;
+            window.location.href = v ? ('/eval?period_id=' + encodeURIComponent(v)) : '/eval';
+        });
+    }
+
+    var reloadBtn = document.getElementById('ev-reload');
+    if (reloadBtn) reloadBtn.addEventListener('click', function () { window.location.reload(); });
+
+    // 관리 탭으로 바로 열기 (해시)
+    if (window.location.hash === '#admin') {
+        var t = document.querySelector('.ev-tab[data-pane="admin"]');
+        if (t) t.click();
+    }
+})();
+</script>
+
+<%- include('../partials/footer') %>

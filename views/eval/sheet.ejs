@@ -1,0 +1,408 @@
+<%- include('../partials/header') %>
+<%- include('../partials/sidebar') %>
+
+<style>
+    /* ===== 인사평가 - 평가서 작성 (.eval-page 스코프) ===== */
+    .eval-page .es-head {
+        display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+        padding: .7rem .9rem; border-bottom: 1px solid #e6eaf0; background: #fbfcfe;
+    }
+    .eval-page .es-person { font-weight: 800; font-size: 1.02rem; color: #24344d; }
+    .eval-page .es-meta { font-size: .75rem; color: #8b93a0; }
+
+    /* 단계 탭 */
+    .eval-page .es-stages { display: flex; gap: .3rem; flex-wrap: wrap; padding: .5rem .9rem; border-bottom: 1px solid #e6eaf0; }
+    .eval-page .es-stage-tab {
+        display: inline-flex; align-items: center; gap: .35rem;
+        padding: .3rem .7rem; border-radius: 1rem; font-size: .78rem; font-weight: 700;
+        border: 1px solid #e2e7ee; background: #f6f8fa; color: #7b8492; text-decoration: none;
+        cursor: pointer;
+    }
+    .eval-page .es-stage-tab:hover { border-color: #c8d6e8; color: #2563eb; }
+    .eval-page .es-stage-tab.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .eval-page .es-stage-tab.done { background: #e8f5ec; border-color: #bfe3cb; color: #1a7a3e; }
+    .eval-page .es-stage-tab.locked { opacity: .5; cursor: not-allowed; }
+    .eval-page .es-stage-tab.mine { box-shadow: 0 0 0 2px #ffe2a8; }
+
+    /* 항목 */
+    .eval-page .es-item { border-bottom: 1px solid #eef1f6; padding: 1rem .95rem; }
+    .eval-page .es-item:last-child { border-bottom: 0; }
+    .eval-page .es-item-head { display: flex; align-items: flex-start; gap: .5rem; margin-bottom: .45rem; }
+    .eval-page .es-item-no {
+        flex: 0 0 auto; width: 1.5rem; height: 1.5rem; border-radius: .35rem;
+        background: #eef4fb; color: #35506e; font-size: .74rem; font-weight: 800;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .eval-page .es-item-name { font-weight: 700; color: #24344d; font-size: .9rem; line-height: 1.4; }
+    .eval-page .es-guide {
+        font-size: .74rem; color: #6f7a87; background: #f7f9fc; border-left: 3px solid #cfdcec;
+        padding: .35rem .55rem; border-radius: .2rem; margin-bottom: .5rem; white-space: pre-wrap;
+    }
+    .eval-page .es-textarea { font-size: .85rem; line-height: 1.6; }
+    .eval-page .es-score-row { display: flex; align-items: center; gap: .5rem; margin-top: .45rem; }
+    .eval-page .es-score-row input { max-width: 110px; }
+
+    .eval-page .es-readonly {
+        background: #f7f9fc; border: 1px dashed #dfe6ef; border-radius: .35rem;
+        padding: .55rem .7rem; font-size: .84rem; white-space: pre-wrap; color: #3f4b5b;
+        min-height: 2.6rem;
+    }
+    .eval-page .es-empty-val { color: #a9b1bc; font-style: italic; }
+
+    .eval-page .es-summary {
+        position: sticky; bottom: 0; background: rgba(255,255,255,.97);
+        border-top: 1px solid #e6eaf0; padding: .65rem .9rem;
+        display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+        backdrop-filter: blur(4px);
+    }
+    .eval-page .es-total { font-size: 1.05rem; font-weight: 800; color: #24344d; }
+
+    .eval-page .es-lock-note {
+        font-size: .76rem; color: #a15c00; background: #fff6e3;
+        border: 1px solid #ffe2a8; border-radius: .35rem; padding: .4rem .6rem;
+    }
+
+    .eval-page.dark-mode .es-head { background: #3a3a3a; border-bottom-color: #474747; }
+    .eval-page.dark-mode .es-person { color: #e8ecf2; }
+    .eval-page.dark-mode .es-stages { border-bottom-color: #474747; }
+    .eval-page.dark-mode .es-stage-tab { background: #3a3a3a; border-color: #474747; color: #9aa5b4; }
+    .eval-page.dark-mode .es-item { border-bottom-color: #3f3f3f; }
+    .eval-page.dark-mode .es-item-name { color: #e8ecf2; }
+    .eval-page.dark-mode .es-guide { background: #333; border-left-color: #4b6a8f; color: #9aa5b4; }
+    .eval-page.dark-mode .es-readonly { background: #333; border-color: #474747; color: #c8d2de; }
+    .eval-page.dark-mode .es-summary { background: rgba(44,44,44,.97); border-top-color: #474747; }
+    .eval-page.dark-mode .es-total { color: #e8ecf2; }
+</style>
+
+<main class="app-main">
+    <div class="app-content-header">
+        <div class="container-fluid">
+            <div class="row align-items-center gy-2">
+                <div class="col-md-7">
+                    <h3 class="mb-0"><i class="fa-solid fa-file-signature me-2"></i>평가서</h3>
+                </div>
+                <div class="col-md-3 text-md-end">
+                    <a href="/eval<% if (period) { %>?period_id=<%= period.id %><% } %>" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-arrow-left"></i> 목록
+                    </a>
+                    <% if (sheet.status === 'finalized') { %>
+                        <a href="/eval/result/<%= sheet.id %>" class="btn btn-outline-success btn-sm">
+                            <i class="fa-solid fa-chart-simple"></i> 결과
+                        </a>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-content">
+        <div class="container-fluid">
+            <div class="card card-primary card-outline">
+                <!-- 대상자 정보 -->
+                <div class="es-head">
+                    <span class="es-person"><%= sheet.evaluatee_display_name || sheet.evaluatee_name || '-' %></span>
+                    <span class="badge bg-secondary"><%= levelLabel[sheet.eval_level] || '-' %></span>
+                    <span class="es-meta"><i class="fa-solid fa-building me-1"></i><%= sheet.dept_name || '부서 미지정' %></span>
+                    <span class="es-meta"><i class="fa-solid fa-calendar me-1"></i><%= period ? period.year + '년' : '' %></span>
+                    <span class="es-meta ms-auto">
+                        <% if (sheet.status === 'finalized') { %>
+                            <span class="badge bg-success">평가 확정</span>
+                        <% } else { %>
+                            <span class="badge bg-warning text-dark">진행중</span>
+                        <% } %>
+                    </span>
+                </div>
+
+                <!-- 단계 탭 -->
+                <div class="es-stages">
+                    <% chain.forEach(function (st) {
+                        var meta = stageMeta[st] || { label: st, short: st };
+                        var isDone = done.indexOf(st) !== -1;
+                        var idx = chain.indexOf(st);
+                        var prevOk = chain.slice(0, idx).every(function (x) { return done.indexOf(x) !== -1; });
+                        var isMine = (function () {
+                            if (st === 'self') return sheet.evaluatee_id === currentUser.id;
+                            if (st === 'leader') return sheet.leader_id === currentUser.id;
+                            if (st === 'division') return sheet.division_id === currentUser.id;
+                            if (st === 'ceo') return sheet.ceo_id === currentUser.id;
+                            return false;
+                        })();
+                        var canOpen = isAdmin || isMine || isDone;
+                        var cls = 'es-stage-tab';
+                        if (st === activeStage) cls += ' active';
+                        if (isDone) cls += ' done';
+                        if (!prevOk && !isDone) cls += ' locked';
+                        if (isMine) cls += ' mine';
+                    %>
+                        <% if (canOpen) { %>
+                            <a class="<%= cls %>" href="/eval/sheet/<%= sheet.id %>?stage=<%= st %>">
+                                <% if (isDone) { %><i class="fa-solid fa-check"></i><% } %>
+                                <%= meta.label %>
+                                <% if (isMine && !isDone) { %><span class="badge bg-danger" style="font-size:.6rem;">내 차례</span><% } %>
+                            </a>
+                        <% } else { %>
+                            <span class="<%= cls %>" title="열람 권한이 없습니다">
+                                <i class="fa-solid fa-lock" style="font-size:.62rem;"></i> <%= meta.label %>
+                            </span>
+                        <% } %>
+                    <% }); %>
+                </div>
+
+                <!-- 안내 / 상태 -->
+                <div class="px-3 pt-3">
+                    <% if (canEdit) { %>
+                        <div class="alert alert-info py-2 mb-2" style="font-size:.78rem;">
+                            <i class="fa-solid fa-pen-to-square me-1"></i>
+                            <strong><%= stageMeta[activeStage].label %></strong>를 작성 중입니다. 항목별로 서술하고 점수를 입력한 뒤 <strong>제출</strong>해 주세요.
+                            임시 저장 후 나중에 이어서 작성할 수 있습니다.
+                        </div>
+                    <% } else if (alreadyDone) { %>
+                        <div class="alert alert-success py-2 mb-2" style="font-size:.78rem;">
+                            <i class="fa-solid fa-circle-check me-1"></i>
+                            <strong><%= stageMeta[activeStage].label %></strong>가 제출되었습니다. (읽기 전용)
+                        </div>
+                    <% } else if (!prevDone) { %>
+                        <div class="alert alert-secondary py-2 mb-2" style="font-size:.78rem;">
+                            <i class="fa-solid fa-lock me-1"></i>
+                            이전 단계가 아직 완료되지 않아 열람만 가능합니다.
+                        </div>
+                    <% } else if (!isOwner) { %>
+                        <div class="alert alert-secondary py-2 mb-2" style="font-size:.78rem;">
+                            <i class="fa-solid fa-eye me-1"></i>
+                            열람 모드입니다. 작성 권한이 있는 단계만 수정할 수 있습니다.
+                        </div>
+                    <% } %>
+                </div>
+
+                <div class="card-body p-0">
+                    <% if (!items.length) { %>
+                        <div class="text-center text-muted py-5" style="font-size:.88rem;">
+                            <i class="fa-regular fa-folder-open" style="font-size:2rem;opacity:.4;"></i>
+                            <div class="mt-2">등록된 평가 항목이 없습니다. 관리자가 항목을 먼저 등록해야 합니다.</div>
+                        </div>
+                    <% } else { %>
+                        <% items.forEach(function (it, idx) {
+                            var mine = (matrix[activeStage] || {})[it.id] || {};
+                            var prevStageName = null;
+                        %>
+                            <div class="es-item">
+                                <div class="es-item-head">
+                                    <span class="es-item-no"><%= idx + 1 %></span>
+                                    <div class="flex-grow-1">
+                                        <div class="es-item-name">
+                                            <%= it.name %>
+                                            <% if (it.item_type === 'quant') { %>
+                                                <span class="badge bg-primary ms-1" style="font-size:.62rem;">정량</span>
+                                            <% } else { %>
+                                                <span class="badge bg-success ms-1" style="font-size:.62rem;">정성</span>
+                                            <% } %>
+                                            <% if (Number(it.is_required)) { %>
+                                                <span class="text-danger ms-1" style="font-size:.7rem;">*</span>
+                                            <% } %>
+                                        </div>
+                                        <% if (it.guide) { %>
+                                            <div class="es-guide"><%= it.guide %></div>
+                                        <% } %>
+                                    </div>
+                                </div>
+
+                                <% if (canEdit) { %>
+                                    <textarea class="form-control es-textarea" rows="5"
+                                              data-item="<%= it.id %>" data-field="content"
+                                              placeholder="<%= it.placeholder || '' %>"><%= mine.content || '' %></textarea>
+                                    <div class="es-score-row">
+                                        <label class="form-label mb-0" style="font-size:.75rem;">점수</label>
+                                        <input type="number" class="form-control form-control-sm"
+                                               data-item="<%= it.id %>" data-field="score"
+                                               min="0" max="<%= Number(it.max_score) %>" step="0.1"
+                                               value="<%= (mine.score === null || mine.score === undefined) ? '' : mine.score %>">
+                                        <span class="text-muted" style="font-size:.72rem;">/ <%= Number(it.max_score) %>점 · 가중치 <%= Number(it.weight) %></span>
+                                    </div>
+                                <% } else { %>
+                                    <div class="es-readonly">
+                                        <% if (mine.content && String(mine.content).trim()) { %>
+                                            <%= mine.content %>
+                                        <% } else { %>
+                                            <span class="es-empty-val">작성된 내용이 없습니다.</span>
+                                        <% } %>
+                                    </div>
+                                    <div class="es-score-row">
+                                        <span style="font-size:.76rem;color:#6f7a87;">
+                                            점수:
+                                            <% if (mine.score === null || mine.score === undefined) { %>
+                                                <span class="es-empty-val">미입력</span>
+                                            <% } else { %>
+                                                <strong><%= Number(mine.score) %></strong> / <%= Number(it.max_score) %>
+                                            <% } %>
+                                        </span>
+                                    </div>
+                                <% } %>
+
+                                <!-- 이전 단계 참고 (본인평가를 팀장이 볼 수 있게) -->
+                                <% if (!canEdit && activeStage !== 'self') { %>
+                                    <%
+                                        var prevOrder = ['self', 'leader', 'division', 'ceo'];
+                                        var ai = prevOrder.indexOf(activeStage);
+                                        var prevStages = prevOrder.slice(0, ai).filter(function (x) { return chain.indexOf(x) !== -1; });
+                                    %>
+                                    <% prevStages.forEach(function (ps) {
+                                        var pa = (matrix[ps] || {})[it.id] || {};
+                                        if (!pa.content && (pa.score === null || pa.score === undefined)) return;
+                                    %>
+                                        <div class="mt-2" style="font-size:.78rem;">
+                                            <div class="text-muted mb-1" style="font-size:.72rem;font-weight:700;">
+                                                <i class="fa-solid fa-quote-left me-1"></i><%= stageMeta[ps].label %> 내용
+                                            </div>
+                                            <div class="es-readonly" style="background:#fbfcfe;">
+                                                <%= pa.content || '' %>
+                                                <% if (pa.score !== null && pa.score !== undefined) { %>
+                                                    <span class="badge bg-light text-dark ms-1"><%= Number(pa.score) %>점</span>
+                                                <% } %>
+                                            </div>
+                                        </div>
+                                    <% }); %>
+                                <% } %>
+                            </div>
+                        <% }); %>
+                    <% } %>
+                </div>
+
+                <% if (canEdit) { %>
+                <div class="es-summary">
+                    <span style="font-size:.8rem;color:#6f7a87;">현재 입력 기준 합계</span>
+                    <span class="es-total" id="es-total">-</span>
+                    <span class="text-muted" style="font-size:.72rem;">(가중 합계를 100점으로 환산)</span>
+                    <span class="ms-auto d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="es-save">
+                            <i class="fas fa-floppy-disk"></i> 임시 저장
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm" id="es-submit">
+                            <i class="fas fa-paper-plane"></i> 제출
+                        </button>
+                    </span>
+                </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var SHEET_ID = <%= sheet.id %>;
+    var STAGE = '<%= activeStage %>';
+    var CAN_EDIT = <%= canEdit ? 'true' : 'false' %>;
+    var ITEMS = <%- JSON.stringify((items || []).map(function (i) {
+        return {
+            id: i.id, max_score: Number(i.max_score), weight: Number(i.weight),
+            name: i.name, required: Number(i.is_required)
+        };
+    })).replace(/</g, '\\u003c') %>;
+
+    function notify(icon, title, text) {
+        if (typeof Swal !== 'undefined') {
+            return Swal.fire({ icon: icon, title: title, text: text || '', confirmButtonText: '확인' });
+        }
+        alert(title + (text ? '\n' + text : ''));
+        return Promise.resolve();
+    }
+    function api(url, options) {
+        return fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}))
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                    return b;
+                });
+            });
+    }
+
+    function collect() {
+        var out = {};
+        document.querySelectorAll('[data-item][data-field]').forEach(function (el) {
+            var id = el.dataset.item;
+            out[id] = out[id] || {};
+            out[id][el.dataset.field] = el.value;
+        });
+        return out;
+    }
+
+    function computeTotal() {
+        var answers = collect();
+        var weighted = 0, maxWeighted = 0, scored = 0;
+        ITEMS.forEach(function (it) {
+            var a = answers[it.id] || {};
+            var s = (a.score === '' || a.score === undefined || a.score === null) ? null : Number(a.score);
+            maxWeighted += it.max_score * it.weight;
+            if (s !== null && !isNaN(s)) { weighted += s * it.weight; scored += 1; }
+        });
+        if (!scored || !maxWeighted) return null;
+        return Math.round((weighted / maxWeighted) * 100 * 100) / 100;
+    }
+
+    function refreshTotal() {
+        var el = document.getElementById('es-total');
+        if (!el) return;
+        var t = computeTotal();
+        el.textContent = t === null ? '-' : t.toFixed(1);
+    }
+
+    if (CAN_EDIT) {
+        document.querySelectorAll('[data-item][data-field]').forEach(function (el) {
+            el.addEventListener('input', refreshTotal);
+        });
+        refreshTotal();
+
+        document.getElementById('es-save').addEventListener('click', function () {
+            var btn = this;
+            btn.disabled = true;
+            api('/eval/api/sheets/' + SHEET_ID + '/save', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ stage: STAGE, answers: collect() })
+            }).then(function (r) {
+                notify('success', r.message || '임시 저장되었습니다');
+            }).catch(function (e) {
+                notify('error', '저장 실패', e.message);
+            }).then(function () { btn.disabled = false; });
+        });
+
+        document.getElementById('es-submit').addEventListener('click', function () {
+            var doSubmit = function () {
+                api('/eval/api/sheets/' + SHEET_ID + '/submit', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ stage: STAGE })
+                }).then(function (r) {
+                    var msg = r.message;
+                    if (r.total !== null && r.total !== undefined) msg += '\n합계: ' + Number(r.total).toFixed(1) + '점';
+                    if (r.grade) msg += ' / 등급: ' + r.grade;
+                    notify('success', '제출 완료', msg).then(function () {
+                        window.location.href = '/eval/sheet/' + SHEET_ID;
+                    });
+                }).catch(function (e) {
+                    notify('error', '제출 실패', e.message);
+                });
+            };
+
+            // 먼저 임시 저장 후 제출 (입력 유실 방지)
+            api('/eval/api/sheets/' + SHEET_ID + '/save', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ stage: STAGE, answers: collect() })
+            }).then(function () {
+                if (typeof Swal !== 'undefined') {
+                    return Swal.fire({
+                        icon: 'warning', title: '제출하시겠습니까?',
+                        text: '제출 후에는 수정할 수 없습니다.',
+                        showCancelButton: true, confirmButtonText: '제출', cancelButtonText: '취소'
+                    }).then(function (r) { if (r.isConfirmed) doSubmit(); });
+                }
+                if (confirm('제출하시겠습니까? 제출 후에는 수정할 수 없습니다.')) doSubmit();
+            }).catch(function (e) {
+                notify('error', '저장 실패', e.message);
+            });
+        });
+    }
+})();
+</script>
+
+<%- include('../partials/footer') %>
