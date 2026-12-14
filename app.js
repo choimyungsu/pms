@@ -1,5 +1,6 @@
 const express = require('express');
 const https = require('https');
+const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const session = require('express-session'); // express-session 추가
@@ -152,14 +153,40 @@ app.use('/eval', isAuthenticated, evalRoutes); // 인사평가 라우트 연결
 const { ensurePatchColumns } = require('./utils/patchSchema');
 
 // SSL/TLS 인증서와 개인 키 읽기
-const options = {
-  key: fs.readFileSync('private-key.pem'),
-  cert: fs.readFileSync('certificate.pem')
-};
+// - 자체 서명 인증서는 브라우저가 신뢰하지 않아 ERR_CERT_AUTHORITY_INVALID 가 발생합니다.
+//   이 경우 CSS 뿐 아니라 동일 출처 fetch(API) 호출까지 차단되어 화면 기능이 동작하지 않습니다.
+// - 인증서 파일이 없거나 손상된 경우 HTTP 로 자동 폴백합니다.
+let options = null;
+try {
+  options = {
+    key: fs.readFileSync(path.join(__dirname, 'private-key.pem')),
+    cert: fs.readFileSync(path.join(__dirname, 'certificate.pem'))
+  };
+} catch (err) {
+  console.warn('[server] 인증서 파일을 읽지 못해 HTTP 모드로 기동합니다:', err.message);
+}
+
+const HTTPS_PORT = Number(process.env.PORT || 3443);
+// HTTP_PORT 를 지정하면 HTTPS 와 동시에 평문 HTTP 로도 서비스합니다.
+// (사내 PC 에서 인증서 신뢰 설정이 어려울 때 HTTP_PORT=3080 등으로 우회 가능)
+const HTTP_PORT = Number(process.env.HTTP_PORT || 0);
 
 // 서버 시작
 ensurePatchColumns().finally(() => {
-  https.createServer(options, app).listen(3443, () => {
-    console.log(`서버가 https://localhost:3443 에서 실행 중입니다.`);
-  });
+  if (options) {
+    https.createServer(options, app).listen(HTTPS_PORT, () => {
+      console.log(`서버가 https://localhost:${HTTPS_PORT} 에서 실행 중입니다.`);
+    });
+  } else {
+    http.createServer(app).listen(HTTPS_PORT, () => {
+      console.log(`서버가 http://localhost:${HTTPS_PORT} 에서 실행 중입니다. (인증서 없음)`);
+    });
+  }
+
+  if (HTTP_PORT && HTTP_PORT !== HTTPS_PORT) {
+    http.createServer(app).listen(HTTP_PORT, () => {
+      console.log(`서버가 http://localhost:${HTTP_PORT} 에서도 실행 중입니다. (인증서 경고 없는 접속용)`);
+    });
+  }
 });
+

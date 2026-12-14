@@ -136,6 +136,41 @@ mysql -u <user> -p <db> < create_eval_tables.sql
 
 ---
 
+## HTTPS 인증서 / 접속 오류 (`ERR_CERT_AUTHORITY_INVALID`)
+
+증상: 브라우저 콘솔에 `GET https://localhost:3443/css/... net::ERR_CERT_AUTHORITY_INVALID` 가 뜨고
+**API 호출(fetch)까지 차단되어** 화면 버튼(예: 평가 항목 추가)이 동작하지 않습니다.
+
+원인은 자체 서명(self-signed) 인증서입니다. 브라우저는 CN(Common Name)을 무시하고 **SAN(Subject Alternative Name)** 만 검사하며,
+SHA-1 서명·1024bit 키는 최신 브라우저에서 거부됩니다.
+
+### 1) 인증서 재발급 (적용 완료)
+`generate-certs.js` 가 SHA-256 / 2048bit / SAN(localhost, 127.0.0.1, ::1, 로컬 IP) 으로 인증서를 생성합니다.
+
+```bash
+node generate-certs.js     # private-key.pem, certificate.pem 재생성
+```
+
+### 2) 인증서 신뢰 등록 (권장, Windows)
+경고를 없애려면 생성된 `certificate.pem` 을 신뢰된 루트에 등록합니다.
+
+```powershell
+# 관리자 PowerShell
+Import-Certificate -FilePath .\certificate.pem -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+### 3) HTTP 보조 포트 (인증서 설정이 어려울 때)
+`HTTP_PORT` 환경변수를 주면 HTTPS 와 **동시에 평문 HTTP** 로도 서비스합니다.
+
+```bash
+HTTP_PORT=3080 node app.js     # https://localhost:3443 + http://localhost:3080
+```
+
+이 경우 `http://localhost:3080` 으로 접속하면 인증서 경고 없이 동일 기능을 사용할 수 있습니다.
+인증서 파일을 읽지 못하면 서버는 자동으로 HTTP 모드로 기동합니다.
+
+---
+
 ## 미구현 / 다음 단계
 
 - 인사평가: 다단계 결재 알림(메일), 평가 진행률 대시보드, 연도별 추이 그래프
