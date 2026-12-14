@@ -310,6 +310,19 @@
     }
     function api(url, options) {
         return fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}))
+            .catch(function () {
+                // 네트워크 단계 실패: 대부분 자체 서명 인증서 미신뢰(ERR_CERT_AUTHORITY_INVALID)
+                var err = new Error(
+                    '서버에 연결하지 못했습니다.\n' +
+                    '브라우저가 HTTPS 인증서를 신뢰하지 않아 요청이 차단되었습니다.\n\n' +
+                    '해결 방법\n' +
+                    '1) HTTP 로 접속: http://localhost:3080\n' +
+                    '2) 또는 인증서 신뢰 등록: 관리자 PowerShell 에서\n' +
+                    '   Import-Certificate -FilePath .\\certificate.pem -CertStoreLocation Cert:\\LocalMachine\\Root'
+                );
+                err.network = true;
+                throw err;
+            })
             .then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (b) {
                     if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));

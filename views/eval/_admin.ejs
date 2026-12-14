@@ -328,12 +328,45 @@
     }
     function api(url, options) {
         return fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}))
+            .catch(function () {
+                // 네트워크 단계 실패: 대부분 자체 서명 인증서 미신뢰(ERR_CERT_AUTHORITY_INVALID)
+                var err = new Error(
+                    '서버에 연결하지 못했습니다.\n' +
+                    '브라우저가 HTTPS 인증서를 신뢰하지 않아 요청이 차단되었습니다.\n\n' +
+                    '해결 방법\n' +
+                    '1) HTTP 로 접속: http://localhost:3080\n' +
+                    '2) 또는 인증서 신뢰 등록: 관리자 PowerShell 에서\n' +
+                    '   Import-Certificate -FilePath .\\certificate.pem -CertStoreLocation Cert:\\LocalMachine\\Root'
+                );
+                err.network = true;
+                throw err;
+            })
             .then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (b) {
                     if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
                     return b;
                 });
             });
+    }
+
+    // 연결 실패는 페이지당 한 번만 알려 사용자를 피로하게 하지 않음
+    var connWarned = false;
+    function reportLoadError(target, e) {
+        if (target) {
+            // 대상 표의 실제 컬럼 수에 맞춰 colspan 계산 (thead th 개수)
+            var table = target.closest('table');
+            var cols = 1;
+            if (table) {
+                var th = table.querySelectorAll('thead th');
+                cols = th.length || 1;
+            }
+            target.innerHTML = '<tr><td colspan="' + cols + '" class="ev-empty">'
+                + '데이터를 불러오지 못했습니다. (HTTPS 인증서 미신뢰 또는 네트워크 오류)'
+                + '</td></tr>';
+        }
+        if (connWarned || !e || !e.network) return;
+        connWarned = true;
+        notify('error', '서버에 연결하지 못했습니다', e.message);
     }
     function notify(icon, title, text) {
         if (typeof Swal !== 'undefined') {
@@ -466,7 +499,7 @@
         return api('/eval/api/items?period_id=' + PERIOD_ID).then(function (rows) {
             state.items = rows || [];
             renderItems();
-        }).catch(function () { });
+        }).catch(function (e) { reportLoadError(document.getElementById('evi-tbody'), e); });
     }
 
     function openItemModal(it) {
@@ -565,7 +598,7 @@
                     + '<td class="text-center"><button class="btn btn-outline-danger btn-sm" data-ract="del" data-id="' + r.id + '"><i class="fa-solid fa-xmark"></i></button></td>'
                     + '</tr>';
             }).join('');
-        }).catch(function () { });
+        }).catch(function (e) { reportLoadError(document.getElementById('evr-tbody'), e); });
     }
 
     document.getElementById('evr-add').addEventListener('click', function () {
@@ -575,6 +608,9 @@
                 state.users = rows || [];
                 fillUserSelect();
                 new bootstrap.Modal(document.getElementById('evr-modal')).show();
+            }).catch(function (e) {
+                notify('error', '사용자 목록을 불러오지 못했습니다',
+                    (e && e.network) ? e.message : '잠시 후 다시 시도해 주세요.');
             });
         }
         fillUserSelect();
@@ -632,7 +668,7 @@
                     + '<td class="text-center"><button class="btn btn-outline-primary btn-sm" data-gact="save" data-id="' + g.id + '"><i class="fa-solid fa-floppy-disk"></i></button></td>'
                     + '</tr>';
             }).join('');
-        }).catch(function () { });
+        }).catch(function (e) { reportLoadError(document.getElementById('evg-tbody'), e); });
     }
 
     document.getElementById('evg-tbody').addEventListener('click', function (e) {

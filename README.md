@@ -153,9 +153,18 @@ node generate-certs.js     # private-key.pem, certificate.pem 재생성
 
 ### 2) 인증서 신뢰 등록 (권장, Windows)
 경고를 없애려면 생성된 `certificate.pem` 을 신뢰된 루트에 등록합니다.
+`install-cert.ps1` 이 관리자 권한 확인부터 등록까지 자동으로 처리합니다.
 
 ```powershell
-# 관리자 PowerShell
+# 관리자 권한 PowerShell, 서버 폴더에서 실행
+cd E:\dev\gemini
+powershell -ExecutionPolicy Bypass -File .\install-cert.ps1
+```
+
+등록 후 **브라우저의 모든 창을 닫았다가** 다시 실행해야 적용됩니다.
+
+수동 등록:
+```powershell
 Import-Certificate -FilePath .\certificate.pem -CertStoreLocation Cert:\LocalMachine\Root
 ```
 
