@@ -103,8 +103,9 @@
                         관리자에게 평가 기간 개설을 요청해 주세요.
                     <% } %>
                 </div>
-            <% } else { %>
+            <% } %>
 
+            <% if (period) { %>
             <!-- 요약 -->
             <div class="row g-2 mb-3">
                 <div class="col-6 col-lg-3">
@@ -138,9 +139,11 @@
                     </div>
                 </div>
             </div>
+            <% } %>
 
-            <!-- 탭 -->
+            <!-- 탭 (기간이 없어도 관리자는 관리탭을 열 수 있어야 함) -->
             <div class="ev-tabs">
+                <% if (period) { %>
                 <button type="button" class="ev-tab active" data-pane="mine">
                     <i class="fa-solid fa-user-pen"></i> 내 평가
                 </button>
@@ -150,15 +153,20 @@
                         <span class="badge bg-danger"><%= pending.filter(function (s) { return s.canAct; }).length %></span>
                     <% } %>
                 </button>
+                <% } %>
                 <% if (currentUser.role === 'admin') { %>
+                <% if (period) { %>
                 <button type="button" class="ev-tab" data-pane="all">
                     <i class="fa-solid fa-table-list"></i> 전체 현황
                 </button>
-                <button type="button" class="ev-tab" data-pane="admin">
+                <% } %>
+                <button type="button" class="ev-tab <%= period ? '' : 'active' %>" data-pane="admin">
                     <i class="fa-solid fa-gear"></i> 기간 · 항목 관리
                 </button>
                 <% } %>
             </div>
+
+            <% if (period) { %>
 
             <!-- ============ 내 평가 ============ -->
             <div class="ev-pane active" id="ev-pane-mine">
@@ -359,13 +367,14 @@
                     </div>
                 </div>
             </div>
-
-            <!-- ============ 기간 · 항목 관리 (관리자) ============ -->
-            <div class="ev-pane" id="ev-pane-admin">
-                <%- include('_admin', { period: period, periods: periods, items: items }) %>
-            </div>
+            <% } %>
             <% } %>
 
+            <!-- ============ 기간 · 항목 관리 (관리자) ============ -->
+            <% if (currentUser.role === 'admin') { %>
+            <div class="ev-pane <%= period ? '' : 'active' %>" id="ev-pane-admin">
+                <%- include('_admin', { period: period, periods: periods, items: items }) %>
+            </div>
             <% } %>
         </div>
     </div>

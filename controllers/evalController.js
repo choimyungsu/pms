@@ -161,7 +161,8 @@ async function ensureGrades(periodId) {
 async function loadPeriod(periodId) {
     if (periodId) {
         const [rows] = await db.query('SELECT * FROM tb_eval_periods WHERE id = ?', [periodId]);
-        return rows[0] || null;
+        if (rows[0]) return rows[0];
+        // 잘못된 id 로 들어온 경우 현재 기간으로 대체 (기간이 있는데 "없음" 경고가 뜨는 것 방지)
     }
     const [rows] = await db.query(
         'SELECT * FROM tb_eval_periods ORDER BY is_current DESC, year DESC LIMIT 1'
