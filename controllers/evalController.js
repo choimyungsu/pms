@@ -49,18 +49,29 @@ function toBool(v) {
 
 // 평가 기간(연도)별 평가 역할(팀장/본부장/대표) 조회
 //  - periodId 가 주어지면 해당 기간에 등록된 역할만 사용한다 (25년/26년 평가자 분리)
+//  - 해당 기간에 역할이 없을 때는 '기간 미지정(period_id IS NULL)' 레거시 역할만 폴백
+//    → 다른 연도의 역할을 끌어오지 않으므로 연도 간 기준이 섞이지 않는다
 //  - periodId 가 없으면 기간 무관(하위 호환)
 async function getActor(userId, periodId) {
     const usePeriod = periodId !== null && periodId !== undefined && periodId !== '' && Number(periodId) > 0;
-    const [rows] = usePeriod
-        ? await db.query(
+    let rows;
+    if (usePeriod) {
+        [rows] = await db.query(
             'SELECT eval_role, department_id, period_id FROM tb_eval_roles WHERE user_id = ? AND period_id = ?',
             [userId, periodId]
-        )
-        : await db.query(
+        );
+        if (!rows.length) {
+            [rows] = await db.query(
+                'SELECT eval_role, department_id, period_id FROM tb_eval_roles WHERE user_id = ? AND period_id IS NULL',
+                [userId]
+            );
+        }
+    } else {
+        [rows] = await db.query(
             'SELECT eval_role, department_id, period_id FROM tb_eval_roles WHERE user_id = ?',
             [userId]
         );
+    }
     const roles = rows.map((r) => r.eval_role);
     return {
         userId,
@@ -395,6 +406,15 @@ exports.getEvalPage = async (req, res) => {
 
         const [items] = period ? [await loadItems(period.id)] : [[]];
 
+        // 탭 상태 (?tab=) — 평가 기간을 바꿔도 보던 탭을 유지한다
+        const TAB_KEYS = ['mine', 'pending', 'all', 'admin'];
+        const tabParam = String(req.query.tab || '').toLowerCase();
+        let activeTab = TAB_KEYS.includes(tabParam) ? tabParam : (period ? 'mine' : 'admin');
+        if (user.role !== 'admin' && (activeTab === 'all' || activeTab === 'admin')) {
+            activeTab = 'mine';
+        }
+        if (!period) activeTab = 'admin';
+
         res.render('eval/index', {
             currentUser: user,
             page: 'eval',
@@ -402,6 +422,7 @@ exports.getEvalPage = async (req, res) => {
             period,
             periods,
             items,
+            activeTab,
             mySheets: mySheets.map(annotate),
             pending: pending.map(annotate),
             allSheets: allSheets.map(annotate),
@@ -1703,10 +1724,12 @@ async function loadRoleContext(periodId) {
     );
     let scoped = roles.length > 0;
     if (!scoped) {
-        // 기간별 역할이 없으면 기존(전역) 역할로 폴백
+        // 해당 기간에 역할이 없으면 '기간 미지정(레거시)' 역할만 폴백한다.
+        // (다른 연도의 역할을 끌어오면 25년/26년 평가 기준이 섞이므로 period_id IS NULL 로 제한)
         [roles] = await db.query(
             `SELECT r.eval_role, r.user_id, r.department_id, u.name, u.department_id AS user_dept
-               FROM tb_eval_roles r JOIN tb_user u ON u.id = r.user_id`
+               FROM tb_eval_roles r JOIN tb_user u ON u.id = r.user_id
+              WHERE r.period_id IS NULL`
         );
     }
 

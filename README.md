@@ -113,7 +113,7 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | 경로 | 설명 |
 |---|---|
 | `GET /eval` | 메인 (내 평가 / 평가 대상 / 전체 현황 / 기간·항목 관리 탭) |
-| `GET /eval?period_id=` | 연도(기간) 전환 |
+| `GET /eval?period_id=&tab=` | 연도(기간) 전환 + 보던 탭 유지 (탭: mine/pending/all/admin) |
 | `GET /eval/sheet/:id` | 평가서 작성·조회 |
 | `GET /eval/result/:id` | 결과 리포트 (인쇄 지원) |
 | `POST /eval/api/sheets/:id/save` | 답변 임시 저장 |
@@ -164,8 +164,12 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | 평가서 `tb_eval_sheets` | `period_id` | 기간별 평가서 |
 
 - `/eval?period_id=` 로 기간을 전환하면 `getActor(userId, periodId)` 가 해당 기간의 역할만 읽고, 일괄/개별 평가서 생성·평가 레벨·평가자 배정 모두 그 기간 역할만 사용합니다.
-- 해당 기간에 역할이 하나도 없으면 기존(기간 미지정) 역할로 폴백해 이전 데이터가 계속 동작합니다.
-- 관리자 UI의 [평가 역할] 카드 우측에 "선택한 기간(연도) 기준" 표기, 역할 지정 시 현재 기간 id 를 함께 전송합니다.
+- 해당 기간에 역할이 하나도 없으면 **`period_id IS NULL` (기간 미지정 레거시 역할)만** 폴백합니다. 다른 연도의 역할을 끌어오지 않으므로 25년/26년 기준이 섞이지 않습니다.
+- **기간 선택 · 화면 재로딩**
+  - 상단 기간 select (`#ev-period`) 를 바꾸면 `/eval?period_id=<id>&tab=<현재탭>` 으로 이동해 화면 전체가 그 기간 기준으로 다시 로딩됩니다.
+  - [기간 · 항목 관리] 탭의 기간 목록에서 행을 선택 표시(`선택됨`)하고, 행 버튼으로 **이 기간으로 전환**(`data-pact="use"`) / **현재 기간으로 지정**(`data-pact="current"`) 을 할 수 있습니다.
+  - 기간 추가(저장) 직후에는 새 기간으로 자동 전환(`?period_id=<new>&tab=admin`) 하고, 보고 있던 기간을 삭제하면 기본(현재) 기간으로 이동합니다.
+- 관리자 UI의 [평가 역할] 카드 우측에 "선택한 기간(연도) 기준" 표기, 역할 지정 모달에는 현재 선택된 연도가 표시되며 역할 지정 시 현재 기간 id 를 함께 전송합니다.
 - 관리자 [전체 현황] 탭 카드 우측의 **개별 평가서 생성** 버튼 → 대상자 1명 선택 모달 → `POST /eval/api/sheets/generate-single`. 기존 일괄 생성(`평가서 일괄 생성` / `기간·항목 관리` 탭)은 유지됩니다.
 - 오류 응답: 이미 평가서 존재 → 409 (`sheetId` 반환), 대표이사 → 400, 퇴사자/미존재 → 404, 비관리자 → 403.
 
@@ -177,17 +181,25 @@ mysql -u <user> -p <db> < create_eval_tables.sql
 ```
 
 **K-9 (기간별 평가 기준 분리): `tb_eval_roles.period_id` 스키마 변경 있음.**
-재기동 시 `utils/evalSchema.js` 가 자동 마이그레이션하지만, 수동으로 먼저 적용하려면 아래 4문장을 실행하세요.
-(기존 역할은 최신(현재) 기간으로 백필됩니다.)
 
-```sql
-ALTER TABLE `tb_eval_roles` ADD COLUMN `period_id` INT(11) NULL DEFAULT NULL COMMENT '평가 기간 id (NULL=기간 미지정)';
-UPDATE `tb_eval_roles` SET period_id = (SELECT id FROM tb_eval_periods ORDER BY is_current DESC, year DESC LIMIT 1) WHERE period_id IS NULL;
-ALTER TABLE `tb_eval_roles` DROP INDEX `uk_eval_role_user`;
-ALTER TABLE `tb_eval_roles` ADD UNIQUE INDEX `uk_eval_role_user` (`period_id`, `user_id`, `eval_role`);
-ALTER TABLE `tb_eval_roles` ADD INDEX `idx_eval_roles_period` (`period_id`);
+> ⚠️ `Duplicate column name 'period_id' (1060)` 오류가 났다면 **이미 적용된 상태**입니다.
+> 앱이 부팅할 때 `utils/evalSchema.js` 가 자동으로 마이그레이션하므로, 수동 `ALTER` 는 중복 오류만 발생시킵니다.
+
+멱등(idempotent) 마이그레이션 스크립트를 제공합니다. 여러 번 실행해도 안전합니다.
+
+```bash
+mysql -u <user> -p <db> < migrate_eval_roles_period.sql
+# 또는
+node utils/evalSchema.js      # → 서버 재시작
 ```
-또는: `node utils/evalSchema.js` → 서버 재시작.
+
+스크립트가 하는 일: `period_id` 컬럼 추가(SKIP 가능) → 기존 역할을 최신(현재) 기간으로 백필 → 유니크 키 `uk_eval_role_user(user_id, eval_role)` 를 `(period_id, user_id, eval_role)` 로 교체 → `idx_eval_roles_period` 추가 → 결과 컬럼/인덱스 조회.
+
+확인:
+```sql
+SHOW COLUMNS FROM tb_eval_roles LIKE 'period_id';
+SHOW INDEX FROM tb_eval_roles;   -- uk_eval_role_user 가 period_id,user_id,eval_role 3컬럼인지
+```
 
 적용 후 서버를 재시작하면 `/eval` 메뉴가 사이드바에 표시됩니다.
 

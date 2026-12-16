@@ -8,7 +8,11 @@
     <div class="col-12">
         <div class="card card-outline card-primary ev-card mb-0">
             <div class="card-header">
-                <h3 class="card-title"><i class="fa-solid fa-calendar-days me-1"></i>평가 기간</h3>
+                <h3 class="card-title"><i class="fa-solid fa-calendar-days me-1"></i>평가 기간
+                    <% if (period) { %>
+                        <small class="text-muted ms-1" style="font-size:.7rem;font-weight:400;">현재 선택: <%= period.year %>년</small>
+                    <% } %>
+                </h3>
                 <div class="card-tools">
                     <button type="button" class="btn btn-primary btn-sm" id="evp-add">
                         <i class="fas fa-plus"></i> 기간 추가
@@ -28,7 +32,7 @@
                                 <th style="width:120px;">본부장 마감</th>
                                 <th style="width:120px;">대표 마감</th>
                                 <th style="width:110px;" class="text-center">현재</th>
-                                <th style="width:120px;" class="text-center">관리</th>
+                                <th style="width:200px;" class="text-center">관리</th>
                             </tr>
                         </thead>
                         <tbody id="evp-tbody">
@@ -492,7 +496,7 @@
                 <div class="alert alert-light border mb-0" style="font-size:.76rem;">
                     <i class="fa-solid fa-circle-info me-1"></i>
                     평가 역할은 <strong>평가 기간(연도)별로 분리</strong>되어 저장됩니다. 지금 지정하는 역할은
-                    <strong id="evr-period-hint">선택한 기간</strong>에만 적용되며, 다른 연도의 평가 기준에는 영향을 주지 않습니다.<br>
+                    <strong id="evr-period-hint"><%= period ? (period.year + '년') : '선택한 기간' %></strong>에만 적용되며, 다른 연도의 평가 기준에는 영향을 주지 않습니다.<br>
                     평가서 생성 시 역할에 따라 평가자가 자동 배정됩니다.
                     팀장/본부장은 해당 사용자의 소속 부서를 기준으로 매칭됩니다.
                 </div>
@@ -603,8 +607,10 @@
             return;
         }
         tb.innerHTML = state.periods.map(function (p) {
-            return '<tr>'
-                + '<td><strong>' + p.year + '</strong></td>'
+            var isSel = Number(p.id) === Number(PERIOD_ID);
+            return '<tr' + (isSel ? ' class="table-primary"' : '') + '>'
+                + '<td><strong>' + p.year + '</strong>'
+                + (isSel ? ' <span class="badge bg-primary ms-1">선택됨</span>' : '') + '</td>'
                 + '<td>' + esc(p.title) + '</td>'
                 + '<td>' + (p.status === 'closed'
                     ? '<span class="badge bg-secondary">마감</span>'
@@ -614,7 +620,9 @@
                 + '<td>' + (dstr(p.division_due) || '-') + '</td>'
                 + '<td>' + (dstr(p.ceo_due) || '-') + '</td>'
                 + '<td class="text-center">' + (p.is_current ? '<i class="fa-solid fa-check text-success"></i>' : '<span class="text-muted">-</span>') + '</td>'
-                + '<td class="text-center">'
+                + '<td class="text-center text-nowrap">'
+                + '<button class="btn btn-outline-primary btn-sm" data-pact="use" data-id="' + p.id + '" title="이 기간으로 전환 (화면 새로 로딩)"><i class="fa-solid fa-right-left"></i></button> '
+                + (p.is_current ? '' : '<button class="btn btn-outline-success btn-sm" data-pact="current" data-id="' + p.id + '" title="현재 기간으로 지정"><i class="fa-solid fa-flag"></i></button> ')
                 + '<button class="btn btn-outline-secondary btn-sm" data-pact="edit" data-id="' + p.id + '" title="수정"><i class="fa-solid fa-pen"></i></button> '
                 + '<button class="btn btn-outline-danger btn-sm" data-pact="del" data-id="' + p.id + '" title="삭제"><i class="fa-solid fa-trash"></i></button>'
                 + '</td></tr>';
@@ -656,6 +664,13 @@
         }
         req.then(function (r) {
             notify('success', r.message || '저장되었습니다');
+            // 새 기간을 만들었으면 그 기간으로 바로 전환해서 화면을 새로 로딩한다
+            if (!id && r && r.id) {
+                setTimeout(function () {
+                    window.location.href = '/eval?period_id=' + encodeURIComponent(r.id) + '&tab=admin';
+                }, 600);
+                return;
+            }
             setTimeout(function () { window.location.reload(); }, 700);
         }).catch(function (e) { notify('error', '실패', e.message); });
     });
@@ -666,12 +681,41 @@
         var id = Number(btn.dataset.id);
         var p = state.periods.filter(function (x) { return Number(x.id) === id; })[0];
         if (!p) return;
+
+        // 이 기간으로 전환 → 화면 전체를 그 기간 기준으로 새로 로딩
+        if (btn.dataset.pact === 'use') {
+            window.location.href = '/eval?period_id=' + id + '&tab=admin';
+            return;
+        }
+
+        // 현재 기간으로 지정
+        if (btn.dataset.pact === 'current') {
+            api('/eval/api/periods/' + id, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ is_current: 1 })
+            }).then(function (r) {
+                notify('success', '현재 기간으로 지정되었습니다');
+                setTimeout(function () { window.location.reload(); }, 600);
+            }).catch(function (er) { notify('error', '지정 실패', er.message); });
+            return;
+        }
+
         if (btn.dataset.pact === 'edit') return openPeriodModal(p);
         confirmBox('기간을 삭제하시겠습니까?', p.year + '년 기간을 삭제합니다. 평가서가 있으면 삭제할 수 없습니다.', '삭제')
             .then(function (ok) {
                 if (!ok) return;
                 api('/eval/api/periods/' + id, { method: 'DELETE' })
-                    .then(function (r) { notify('success', r.message); setTimeout(function () { window.location.reload(); }, 700); })
+                    .then(function (r) {
+                        notify('success', r.message);
+                        setTimeout(function () {
+                            // 보고 있던 기간을 삭제했으면 기본(현재) 기간으로 이동
+                            if (Number(PERIOD_ID) === id) {
+                                window.location.href = '/eval?tab=admin';
+                            } else {
+                                window.location.reload();
+                            }
+                        }, 700);
+                    })
                     .catch(function (er) { notify('error', '삭제 실패', er.message); });
             });
     });

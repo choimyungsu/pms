@@ -144,10 +144,10 @@
             <!-- 탭 (기간이 없어도 관리자는 관리탭을 열 수 있어야 함) -->
             <div class="ev-tabs">
                 <% if (period) { %>
-                <button type="button" class="ev-tab active" data-pane="mine">
+                <button type="button" class="ev-tab <%= activeTab === 'mine' ? 'active' : '' %>" data-pane="mine">
                     <i class="fa-solid fa-user-pen"></i> 내 평가
                 </button>
-                <button type="button" class="ev-tab" data-pane="pending">
+                <button type="button" class="ev-tab <%= activeTab === 'pending' ? 'active' : '' %>" data-pane="pending">
                     <i class="fa-solid fa-user-check"></i> 평가 대상
                     <% if (pending.filter(function (s) { return s.canAct; }).length) { %>
                         <span class="badge bg-danger"><%= pending.filter(function (s) { return s.canAct; }).length %></span>
@@ -156,11 +156,11 @@
                 <% } %>
                 <% if (currentUser.role === 'admin') { %>
                 <% if (period) { %>
-                <button type="button" class="ev-tab" data-pane="all">
+                <button type="button" class="ev-tab <%= activeTab === 'all' ? 'active' : '' %>" data-pane="all">
                     <i class="fa-solid fa-table-list"></i> 전체 현황
                 </button>
                 <% } %>
-                <button type="button" class="ev-tab <%= period ? '' : 'active' %>" data-pane="admin">
+                <button type="button" class="ev-tab <%= activeTab === 'admin' ? 'active' : '' %>" data-pane="admin">
                     <i class="fa-solid fa-gear"></i> 기간 · 항목 관리
                 </button>
                 <% } %>
@@ -169,7 +169,7 @@
             <% if (period) { %>
 
             <!-- ============ 내 평가 ============ -->
-            <div class="ev-pane active" id="ev-pane-mine">
+            <div class="ev-pane <%= activeTab === 'mine' ? 'active' : '' %>" id="ev-pane-mine">
                 <div class="card card-primary card-outline ev-card">
                     <div class="card-header">
                         <h3 class="card-title"><i class="fa-solid fa-user-pen me-1"></i>내 평가서</h3>
@@ -233,7 +233,7 @@
             </div>
 
             <!-- ============ 평가 대상 ============ -->
-            <div class="ev-pane" id="ev-pane-pending">
+            <div class="ev-pane <%= activeTab === 'pending' ? 'active' : '' %>" id="ev-pane-pending">
                 <div class="card card-outline card-info ev-card">
                     <div class="card-header">
                         <h3 class="card-title"><i class="fa-solid fa-user-check me-1"></i>내가 평가해야 하는 대상</h3>
@@ -301,7 +301,7 @@
 
             <% if (currentUser.role === 'admin') { %>
             <!-- ============ 전체 현황 (관리자) ============ -->
-            <div class="ev-pane" id="ev-pane-all">
+            <div class="ev-pane <%= activeTab === 'all' ? 'active' : '' %>" id="ev-pane-all">
                 <div class="card card-outline card-secondary ev-card">
                     <div class="card-header">
                         <h3 class="card-title"><i class="fa-solid fa-table-list me-1"></i>전체 평가 현황</h3>
@@ -382,7 +382,7 @@
 
             <!-- ============ 기간 · 항목 관리 (관리자) ============ -->
             <% if (currentUser.role === 'admin') { %>
-            <div class="ev-pane <%= period ? '' : 'active' %>" id="ev-pane-admin">
+            <div class="ev-pane <%= activeTab === 'admin' ? 'active' : '' %>" id="ev-pane-admin">
                 <%- include('_admin', { period: period, periods: periods, items: items }) %>
             </div>
             <% } %>
@@ -426,6 +426,16 @@
     'use strict';
 
     var PERIOD_ID = <%= period ? period.id : 'null' %>;
+    var ACTIVE_TAB = '<%= activeTab %>';
+
+    // 현재 보고 있는 탭을 URL(?period_id=&tab=)에 반영 → 기간을 바꿔도 같은 탭이 새로 로딩된다
+    function syncUrl(tab) {
+        var params = [];
+        if (PERIOD_ID) params.push('period_id=' + encodeURIComponent(PERIOD_ID));
+        if (tab) params.push('tab=' + encodeURIComponent(tab));
+        var url = '/eval' + (params.length ? '?' + params.join('&') : '');
+        if (window.history && window.history.replaceState) window.history.replaceState(null, '', url);
+    }
 
     // 탭 전환
     document.querySelectorAll('.ev-tab').forEach(function (btn) {
@@ -433,17 +443,22 @@
             document.querySelectorAll('.ev-tab').forEach(function (b) { b.classList.remove('active'); });
             document.querySelectorAll('.ev-pane').forEach(function (p) { p.classList.remove('active'); });
             btn.classList.add('active');
+            ACTIVE_TAB = btn.dataset.pane;
             var pane = document.getElementById('ev-pane-' + btn.dataset.pane);
             if (pane) pane.classList.add('active');
+            syncUrl(ACTIVE_TAB);
         });
     });
 
-    // 기간 전환
+    // 기간 전환: 선택한 기간으로 화면을 다시 불러온다 (보던 탭 유지)
     var periodSel = document.getElementById('ev-period');
     if (periodSel) {
         periodSel.addEventListener('change', function () {
             var v = periodSel.value;
-            window.location.href = v ? ('/eval?period_id=' + encodeURIComponent(v)) : '/eval';
+            var params = [];
+            if (v) params.push('period_id=' + encodeURIComponent(v));
+            if (ACTIVE_TAB) params.push('tab=' + encodeURIComponent(ACTIVE_TAB));
+            window.location.href = '/eval' + (params.length ? '?' + params.join('&') : '');
         });
     }
 

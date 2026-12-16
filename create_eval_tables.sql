@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS `tb_eval_roles` (
     INDEX `idx_eval_roles_period` (`period_id`) USING BTREE
 ) COLLATE='utf8mb4_general_ci' ENGINE=InnoDB;
 
--- 3-1) 기존 DB 적용분 (수동 DDL)
+-- 3-1) 기존 DB 적용분 (수동 DDL) — 멱등 스크립트 사용 권장: mysql -u <user> -p <db> < migrate_eval_roles_period.sql
 -- ALTER TABLE `tb_eval_roles` ADD COLUMN `period_id` INT(11) NULL DEFAULT NULL COMMENT '평가 기간 id (NULL=기간 미지정)';
 -- UPDATE `tb_eval_roles` SET period_id = (SELECT id FROM tb_eval_periods ORDER BY is_current DESC, year DESC LIMIT 1) WHERE period_id IS NULL;
 -- ALTER TABLE `tb_eval_roles` DROP INDEX `uk_eval_role_user`;
