@@ -65,6 +65,21 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 
 점수 계산: `Σ(점수 × 가중치) / Σ(최대점수 × 가중치) × 100` (소수 2자리)
 
+### 항목 유형 + 소속별 매핑
+평가 대상자의 **소속(부서)** / **직책(평가 레벨)** 에 따라 다른 평가 항목을 적용할 수 있습니다.
+
+- **항목 유형** (`tb_eval_item_groups`) — 관리자가 `기술부서`, `사업부서`, `임원용` 등 자유롭게 생성
+- **항목 → 유형**: 평가 항목 등록/수정 시 `항목 유형` 을 선택 (비우면 **공통 항목**, 모든 대상자에게 적용)
+- **소속·직책별 매핑** (`tb_eval_group_maps`)
+  - `map_type='department'` + `target_id=부서 id` (tb_dept)
+  - `map_type='level'` + `target_id=평가 레벨 1(팀원)·2(팀장)·3(본부장)·4(대표이사)`
+  - `map_type='user'` + `target_id=user_id` (확장용, UI 미노출)
+- **우선순위**: 개인(user) → 직책(level) → 소속(department)
+- **적용 규칙**: 선택된 유형의 항목 + 공통(`group_id IS NULL`) 항목.
+  매핑이 하나도 없거나 대상자에게 매핑이 없으면 기존처럼 **전체 항목**을 적용합니다.
+- 평가서 작성(`/eval/sheet/:id`), 결과 리포트(`/eval/result/:id`), 제출 검증·집계(`submitStage`) 모두
+  같은 `resolveItemsForSheet()` 로직을 사용합니다.
+
 ### 등급
 `tb_eval_grades` 의 구간(min_score ~ max_score)으로 자동 판정. 기본값:
 
@@ -95,11 +110,16 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `GET/POST/PUT/DELETE /eval/api/periods[/:id]` | 평가 기간 CRUD |
 | `GET/POST/PUT/DELETE /eval/api/items[/:id]` | 평가 항목 CRUD |
 | `POST /eval/api/items/defaults` | 예시 항목 일괄 생성 |
+| `GET/POST/PUT/DELETE /eval/api/groups[/:id]` | 평가 항목 유형 CRUD (admin) |
+| `GET /eval/api/maps?period_id=` | 소속·직책별 유형 매핑 조회 |
+| `POST /eval/api/maps` | 매핑 저장/해제 (단건, `group_id=0` 이면 해제) |
+| `POST /eval/api/maps/bulk` | 매핑 일괄 저장 |
+| `GET /eval/api/departments` | 부서 목록 (매핑 UI용) |
 | `GET/POST/DELETE /eval/api/roles[/:id]` | 평가 역할 CRUD |
 | `GET /eval/api/grades`, `PUT /eval/api/grades/:id` | 등급 기준 |
 | `GET /eval/api/users` | 사용자 목록 |
 
-### 데이터 모델 (6개 테이블)
+### 데이터 모델 (8개 테이블)
 
 | 테이블 | 용도 |
 |---|---|
@@ -109,6 +129,9 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `tb_eval_sheets` | 평가서 (period + evaluatee UNIQUE), 단계별 총점/제출시각, 최종 등급 |
 | `tb_eval_answers` | 항목별 답변·점수 (sheet + item + stage UNIQUE) |
 | `tb_eval_grades` | 등급 구간 기준 |
+| `tb_eval_item_groups` | 평가 항목 유형 (기술부서/사업부서/임원용 등) |
+| `tb_eval_group_maps` | 소속(부서)·직책(레벨)·개인 → 유형 매핑 |
+| `tb_eval_items.group_id` | 항목이 속한 유형 (NULL = 공통 항목) |
 
 ### 운영 반영 (필수)
 프로덕션 DB에 아래 DDL을 먼저 적용해야 합니다.

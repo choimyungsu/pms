@@ -128,3 +128,48 @@ CREATE TABLE IF NOT EXISTS `tb_eval_grades` (
     PRIMARY KEY (`id`) USING BTREE,
     INDEX `idx_eval_grades_period` (`period_id`) USING BTREE
 ) COLLATE='utf8mb4_general_ci' ENGINE=InnoDB;
+
+-- 7) 평가 항목 유형 (기술부서 / 사업부서 / 임원용 등)
+CREATE TABLE IF NOT EXISTS `tb_eval_item_groups` (
+    `id` INT(11) NOT NULL AUTO_INCREMENT,
+    `period_id` INT(11) NOT NULL,
+    `name` VARCHAR(100) NOT NULL COLLATE 'utf8mb4_general_ci',
+    `description` VARCHAR(255) NULL DEFAULT NULL COLLATE 'utf8mb4_general_ci',
+    `sort_order` INT(11) NOT NULL DEFAULT 0,
+    `is_default` TINYINT(1) NOT NULL DEFAULT 0,
+    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+    `created_at` TIMESTAMP NULL DEFAULT current_timestamp(),
+    `updated_at` TIMESTAMP NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`) USING BTREE,
+    UNIQUE INDEX `uk_eval_item_group` (`period_id`, `name`) USING BTREE,
+    CONSTRAINT `fk_eval_item_groups_period`
+        FOREIGN KEY (`period_id`) REFERENCES `tb_eval_periods` (`id`)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) COLLATE='utf8mb4_general_ci' ENGINE=InnoDB;
+
+-- 8) 소속(부서) / 직책(평가 레벨) → 항목 유형 매핑
+--    map_type: 'department' | 'level' | 'user', target_id: 부서id / eval_level / user_id
+CREATE TABLE IF NOT EXISTS `tb_eval_group_maps` (
+    `id` INT(11) NOT NULL AUTO_INCREMENT,
+    `period_id` INT(11) NOT NULL,
+    `map_type` VARCHAR(20) NOT NULL COLLATE 'utf8mb4_general_ci',
+    `target_id` INT(11) NOT NULL,
+    `group_id` INT(11) NOT NULL,
+    `created_at` TIMESTAMP NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`) USING BTREE,
+    UNIQUE INDEX `uk_eval_group_map` (`period_id`, `map_type`, `target_id`) USING BTREE,
+    INDEX `idx_eval_group_maps_group` (`group_id`) USING BTREE,
+    CONSTRAINT `fk_eval_group_maps_period`
+        FOREIGN KEY (`period_id`) REFERENCES `tb_eval_periods` (`id`)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT `fk_eval_group_maps_group`
+        FOREIGN KEY (`group_id`) REFERENCES `tb_eval_item_groups` (`id`)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) COLLATE='utf8mb4_general_ci' ENGINE=InnoDB;
+
+-- 9) 평가 항목 → 유형 연결 컬럼 (NULL = 공통 항목: 모든 대상자에게 적용)
+--    ※ 이미 컬럼이 있으면 아래 ALTER 는 오류가 나므로 무시하고 넘어가도 됩니다.
+ALTER TABLE `tb_eval_items`
+    ADD COLUMN `group_id` INT(11) NULL DEFAULT NULL COMMENT '평가 항목 유형 id (NULL=공통)';
+ALTER TABLE `tb_eval_items`
+    ADD INDEX `idx_eval_items_group` (`group_id`);

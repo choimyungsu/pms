@@ -180,6 +180,80 @@ async function loadItems(periodId) {
     return rows;
 }
 
+/* ------------------------------------------------------------
+ * 평가 항목 유형(그룹) / 소속별 매핑
+ *   - tb_eval_item_groups : 기술부서 / 사업부서 / 임원용 등 항목 유형
+ *   - tb_eval_group_maps  : map_type('department' | 'level' | 'user') + target_id → group_id
+ *   - tb_eval_items.group_id 가 NULL 이면 "공통 항목" (모든 대상자에게 적용)
+ *
+ * 적용 우선순위: 개인(user) → 직책/레벨(level) → 소속 부서(department)
+ * 매핑이 하나도 없으면 기존 동작과 동일하게 전체 항목을 적용한다.
+ * ---------------------------------------------------------- */
+async function loadGroups(periodId) {
+    const [rows] = await db.query(
+        `SELECT * FROM tb_eval_item_groups
+          WHERE period_id = ?
+          ORDER BY sort_order, id`,
+        [periodId]
+    );
+    return rows;
+}
+
+async function loadMaps(periodId) {
+    const [rows] = await db.query(
+        `SELECT m.*, g.name AS group_name
+           FROM tb_eval_group_maps m
+           JOIN tb_eval_item_groups g ON g.id = m.group_id
+          WHERE m.period_id = ?
+          ORDER BY m.map_type, m.target_id`,
+        [periodId]
+    );
+    return rows;
+}
+
+// 매핑 목록에서 대상자(sheet)에게 적용할 유형 id 선택 (user > level > department)
+function pickGroupId(maps, sheet) {
+    const find = (type, target) => {
+        if (target === null || target === undefined || target === '') return null;
+        const hit = maps.find((m) => m.map_type === type && Number(m.target_id) === Number(target));
+        return hit ? Number(hit.group_id) : null;
+    };
+    const byUser = find('user', sheet.evaluatee_id);
+    if (byUser !== null) return byUser;
+    const byLevel = find('level', sheet.eval_level);
+    if (byLevel !== null) return byLevel;
+    return find('department', sheet.department_id);
+}
+
+/**
+ * 평가서 대상자에게 적용할 평가 항목 계산
+ *  - 유형/매핑이 설정되지 않았거나 매핑이 없는 대상자는 전체 활성 항목 (기존 동작 유지)
+ *  - 매핑이 있으면  공통(group_id IS NULL) + 해당 유형 항목
+ * @returns {{ items: object[], group: object|null, mapped: boolean, allItems: object[] }}
+ */
+async function resolveItemsForSheet(periodId, sheet) {
+    const all = await loadItems(periodId);
+    const none = { items: all, group: null, mapped: false, allItems: all };
+    if (!all.length) return none;
+
+    const groups = await loadGroups(periodId);
+    if (!groups.length) return none;
+
+    const maps = await loadMaps(periodId);
+    if (!maps.length) return none;
+
+    const gid = pickGroupId(maps, sheet);
+    if (gid === null) return none;
+
+    const group = groups.find((g) => Number(g.id) === gid) || null;
+    if (!group) return none;
+
+    const items = all.filter(
+        (it) => it.group_id === null || it.group_id === undefined || Number(it.group_id) === gid
+    );
+    return { items, group, mapped: true, allItems: all };
+}
+
 // 시트 + 대상자/평가자 이름
 async function loadSheet(sheetId) {
     const [rows] = await db.query(
@@ -377,7 +451,10 @@ exports.getSheetPage = async (req, res) => {
         }
 
         const period = await loadPeriod(sheet.period_id);
-        const items = await loadItems(sheet.period_id);
+        // 소속/직책 매핑에 따라 대상자에게 적용할 항목만 추출 (미설정 시 전체 항목)
+        const resolved = await resolveItemsForSheet(sheet.period_id, sheet);
+        const items = resolved.items;
+        const itemGroup = resolved.group;
         const matrix = answerMatrix(await loadAnswers(sheet.id));
         const grades = await loadGrades(sheet.period_id);
 
@@ -398,6 +475,7 @@ exports.getSheetPage = async (req, res) => {
             sheet,
             period,
             items,
+            itemGroup,
             matrix,
             grades,
             activeStage,
@@ -449,7 +527,10 @@ exports.getResultPage = async (req, res) => {
         }
 
         const period = await loadPeriod(sheet.period_id);
-        const items = await loadItems(sheet.period_id);
+        // 소속/직책 매핑에 따라 대상자에게 적용할 항목만 추출 (미설정 시 전체 항목)
+        const resolved = await resolveItemsForSheet(sheet.period_id, sheet);
+        const items = resolved.items;
+        const itemGroup = resolved.group;
         const matrix = answerMatrix(await loadAnswers(sheet.id));
         const grades = await loadGrades(sheet.period_id);
 
@@ -470,6 +551,7 @@ exports.getResultPage = async (req, res) => {
             sheet,
             period,
             items,
+            itemGroup,
             matrix,
             grades,
             chain,
@@ -567,7 +649,8 @@ exports.submitStage = async (req, res) => {
         const prevDone = chain.slice(0, stageIndex).every((st) => done.includes(st));
         if (!prevDone) return res.status(409).json({ message: '이전 단계가 아직 완료되지 않았습니다.' });
 
-        const items = await loadItems(sheet.period_id);
+        // 소속/직책 매핑에 따라 대상자에게 적용할 항목만 검증/집계 (미설정 시 전체 항목)
+        const items = (await resolveItemsForSheet(sheet.period_id, sheet)).items;
         const matrix = answerMatrix(await loadAnswers(sheet.id));
         const stageAnswers = matrix[stage] || {};
 
@@ -774,7 +857,11 @@ exports.listItems = async (req, res) => {
         const periodId = req.query.period_id;
         if (!periodId) return res.json([]);
         const [rows] = await db.query(
-            'SELECT * FROM tb_eval_items WHERE period_id = ? ORDER BY item_type, sort_order, id',
+            `SELECT i.*, g.name AS group_name
+               FROM tb_eval_items i
+               LEFT JOIN tb_eval_item_groups g ON g.id = i.group_id
+              WHERE i.period_id = ?
+              ORDER BY g.sort_order, g.id, i.item_type, i.sort_order, i.id`,
             [periodId]
         );
         res.json(rows);
@@ -783,23 +870,45 @@ exports.listItems = async (req, res) => {
     }
 };
 
+// group_id 정규화: 빈값/0/'null' → NULL(공통), 숫자 → 해당 유형이 이 기간 소속인지 확인 후 반환
+async function normalizeGroupId(periodId, raw) {
+    if (raw === undefined || raw === null || raw === '' || raw === 'null' || Number(raw) === 0) return null;
+    const gid = Number(raw);
+    if (!gid) return null;
+    const [g] = await db.query(
+        'SELECT id FROM tb_eval_item_groups WHERE id = ? AND period_id = ?',
+        [gid, periodId]
+    );
+    if (!g.length) {
+        const err = new Error('선택한 항목 유형을 찾을 수 없습니다.');
+        err.status = 400;
+        throw err;
+    }
+    return gid;
+}
+
 exports.createItem = async (req, res) => {
     try {
         const {
             period_id, name, item_type, guide, placeholder,
-            max_score, weight, is_required, sort_order
+            max_score, weight, is_required, sort_order, group_id
         } = req.body || {};
 
         if (!period_id) return res.status(400).json({ message: '평가 기간을 선택해 주세요.' });
         if (!name || !String(name).trim()) return res.status(400).json({ message: '항목명을 입력해 주세요.' });
 
+        let gid = null;
+        try { gid = await normalizeGroupId(period_id, group_id); }
+        catch (e) { return res.status(e.status || 400).json({ message: e.message }); }
+
         const type = item_type === 'quant' ? 'quant' : 'qual';
         const [r] = await db.query(
             `INSERT INTO tb_eval_items
-                (period_id, name, item_type, input_type, guide, placeholder, max_score, weight, is_required, sort_order)
-             VALUES (?, ?, ?, 'textarea', ?, ?, ?, ?, ?, ?)`,
+                (period_id, group_id, name, item_type, input_type, guide, placeholder, max_score, weight, is_required, sort_order)
+             VALUES (?, ?, ?, ?, 'textarea', ?, ?, ?, ?, ?, ?)`,
             [
                 period_id,
+                gid,
                 String(name).trim(),
                 type,
                 guide || null,
@@ -820,9 +929,9 @@ exports.createItem = async (req, res) => {
 exports.updateItem = async (req, res) => {
     try {
         const { id } = req.params;
-        const { name, item_type, guide, placeholder, max_score, weight, is_required, sort_order, is_active } = req.body || {};
+        const { name, item_type, guide, placeholder, max_score, weight, is_required, sort_order, is_active, group_id } = req.body || {};
 
-        const [rows] = await db.query('SELECT id FROM tb_eval_items WHERE id = ?', [id]);
+        const [rows] = await db.query('SELECT id, period_id FROM tb_eval_items WHERE id = ?', [id]);
         if (!rows.length) return res.status(404).json({ message: '항목을 찾을 수 없습니다.' });
 
         const sets = [];
@@ -839,6 +948,12 @@ exports.updateItem = async (req, res) => {
         if (is_required !== undefined) { sets.push('is_required = ?'); params.push(toBool(is_required) ? 1 : 0); }
         if (sort_order !== undefined) { sets.push('sort_order = ?'); params.push(sort_order === '' ? 0 : sort_order); }
         if (is_active !== undefined) { sets.push('is_active = ?'); params.push(toBool(is_active) ? 1 : 0); }
+        if (group_id !== undefined) {
+            let gid = null;
+            try { gid = await normalizeGroupId(rows[0].period_id, group_id); }
+            catch (e) { return res.status(e.status || 400).json({ message: e.message }); }
+            sets.push('group_id = ?'); params.push(gid);
+        }
 
         if (!sets.length) return res.status(400).json({ message: '수정할 내용이 없습니다.' });
 
@@ -865,6 +980,214 @@ exports.deleteItem = async (req, res) => {
     } catch (err) {
         console.error('[eval] 항목 삭제 오류:', err.code || err.message);
         res.status(500).json({ message: '삭제 중 오류가 발생했습니다.' });
+    }
+};
+
+/* ------------------------------------------------------------
+ * 관리자 API - 평가 항목 유형 (tb_eval_item_groups)
+ *   기술부서 / 사업부서 / 임원용 등 항목 묶음
+ * ---------------------------------------------------------- */
+exports.listGroups = async (req, res) => {
+    try {
+        const periodId = req.query.period_id;
+        if (!periodId) return res.json([]);
+        const [rows] = await db.query(
+            `SELECT g.*,
+                    (SELECT COUNT(*) FROM tb_eval_items i WHERE i.group_id = g.id AND i.is_active = 1) AS item_count,
+                    (SELECT COUNT(*) FROM tb_eval_group_maps m WHERE m.group_id = g.id) AS map_count
+               FROM tb_eval_item_groups g
+              WHERE g.period_id = ?
+              ORDER BY g.sort_order, g.id`,
+            [periodId]
+        );
+        res.json(rows);
+    } catch (err) {
+        console.error('[eval] 유형 목록 오류:', err.code || err.message);
+        res.status(500).json({ message: err.message });
+    }
+};
+
+exports.createGroup = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+        const { period_id, name, description, sort_order } = req.body || {};
+        if (!period_id) return res.status(400).json({ message: '평가 기간을 선택해 주세요.' });
+        if (!name || !String(name).trim()) return res.status(400).json({ message: '유형명을 입력해 주세요.' });
+
+        const [dup] = await db.query(
+            'SELECT id FROM tb_eval_item_groups WHERE period_id = ? AND name = ?',
+            [period_id, String(name).trim()]
+        );
+        if (dup.length) return res.status(409).json({ message: '같은 이름의 유형이 이미 있습니다.' });
+
+        const [r] = await db.query(
+            `INSERT INTO tb_eval_item_groups (period_id, name, description, sort_order, is_active)
+             VALUES (?, ?, ?, ?, 1)`,
+            [period_id, String(name).trim(), description || null,
+             sort_order === undefined || sort_order === '' ? 0 : sort_order]
+        );
+        res.status(201).json({ id: r.insertId, message: '평가 항목 유형이 추가되었습니다.' });
+    } catch (err) {
+        console.error('[eval] 유형 생성 오류:', err.code || err.message);
+        res.status(500).json({ message: '유형 추가 중 오류가 발생했습니다.' });
+    }
+};
+
+exports.updateGroup = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+        const { id } = req.params;
+        const { name, description, sort_order, is_active } = req.body || {};
+
+        const [rows] = await db.query('SELECT * FROM tb_eval_item_groups WHERE id = ?', [id]);
+        if (!rows.length) return res.status(404).json({ message: '유형을 찾을 수 없습니다.' });
+
+        const sets = [];
+        const params = [];
+        if (name !== undefined) {
+            if (!String(name).trim()) return res.status(400).json({ message: '유형명을 입력해 주세요.' });
+            const [dup] = await db.query(
+                'SELECT id FROM tb_eval_item_groups WHERE period_id = ? AND name = ? AND id <> ?',
+                [rows[0].period_id, String(name).trim(), id]
+            );
+            if (dup.length) return res.status(409).json({ message: '같은 이름의 유형이 이미 있습니다.' });
+            sets.push('name = ?'); params.push(String(name).trim());
+        }
+        if (description !== undefined) { sets.push('description = ?'); params.push(description || null); }
+        if (sort_order !== undefined) { sets.push('sort_order = ?'); params.push(sort_order === '' ? 0 : sort_order); }
+        if (is_active !== undefined) { sets.push('is_active = ?'); params.push(toBool(is_active) ? 1 : 0); }
+
+        if (!sets.length) return res.status(400).json({ message: '수정할 내용이 없습니다.' });
+        params.push(id);
+        await db.query(`UPDATE tb_eval_item_groups SET ${sets.join(', ')} WHERE id = ?`, params);
+        res.json({ message: '수정되었습니다.' });
+    } catch (err) {
+        console.error('[eval] 유형 수정 오류:', err.code || err.message);
+        res.status(500).json({ message: '수정 중 오류가 발생했습니다.' });
+    }
+};
+
+exports.deleteGroup = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+        const { id } = req.params;
+
+        // 유형에 속한 항목은 공통(group_id = NULL)으로 되돌린 뒤 유형 삭제
+        const [items] = await db.query('SELECT COUNT(*) AS c FROM tb_eval_items WHERE group_id = ?', [id]);
+        await db.query('UPDATE tb_eval_items SET group_id = NULL WHERE group_id = ?', [id]);
+        await db.query('DELETE FROM tb_eval_item_groups WHERE id = ?', [id]);
+
+        res.json({
+            message: Number(items[0].c) > 0
+                ? `유형이 삭제되었습니다. 해당 유형의 항목 ${items[0].c}건은 공통 항목으로 변경되었습니다.`
+                : '유형이 삭제되었습니다.'
+        });
+    } catch (err) {
+        console.error('[eval] 유형 삭제 오류:', err.code || err.message);
+        res.status(500).json({ message: '삭제 중 오류가 발생했습니다.' });
+    }
+};
+
+/* ------------------------------------------------------------
+ * 관리자 API - 소속/직책별 항목 유형 매핑 (tb_eval_group_maps)
+ *   map_type: 'department' | 'level' | 'user'
+ *  - 한 대상자에 대해 user > level > department 순으로 우선 적용
+ * ---------------------------------------------------------- */
+exports.listMaps = async (req, res) => {
+    try {
+        const periodId = req.query.period_id;
+        if (!periodId) return res.json([]);
+        res.json(await loadMaps(periodId));
+    } catch (err) {
+        console.error('[eval] 매핑 목록 오류:', err.code || err.message);
+        res.status(500).json({ message: err.message });
+    }
+};
+
+// 매핑 저장: 단건 upsert (group_id 를 비우거나 0 이면 해당 매핑 해제)
+exports.saveMap = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+        const { period_id, map_type, target_id, group_id } = req.body || {};
+        if (!period_id) return res.status(400).json({ message: '평가 기간을 선택해 주세요.' });
+        if (!['department', 'level', 'user'].includes(map_type)) {
+            return res.status(400).json({ message: '매핑 유형이 올바르지 않습니다.' });
+        }
+        if (target_id === undefined || target_id === '' || target_id === null) {
+            return res.status(400).json({ message: '매핑 대상이 올바르지 않습니다.' });
+        }
+
+        if (group_id === undefined || group_id === '' || group_id === null || Number(group_id) === 0) {
+            await db.query(
+                'DELETE FROM tb_eval_group_maps WHERE period_id = ? AND map_type = ? AND target_id = ?',
+                [period_id, map_type, target_id]
+            );
+            return res.json({ message: '매핑이 해제되었습니다.' });
+        }
+
+        const [g] = await db.query(
+            'SELECT id FROM tb_eval_item_groups WHERE id = ? AND period_id = ?',
+            [group_id, period_id]
+        );
+        if (!g.length) return res.status(404).json({ message: '해당 기간의 평가 항목 유형을 찾을 수 없습니다.' });
+
+        await db.query(
+            `INSERT INTO tb_eval_group_maps (period_id, map_type, target_id, group_id)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE group_id = VALUES(group_id)`,
+            [period_id, map_type, target_id, group_id]
+        );
+        res.json({ message: '매핑이 저장되었습니다.' });
+    } catch (err) {
+        console.error('[eval] 매핑 저장 오류:', err.code || err.message);
+        res.status(500).json({ message: '매핑 저장 중 오류가 발생했습니다.' });
+    }
+};
+
+// 매핑 일괄 저장: { period_id, maps: [{map_type, target_id, group_id}, ...] }
+exports.saveMaps = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+        const { period_id, maps } = req.body || {};
+        if (!period_id) return res.status(400).json({ message: '평가 기간을 선택해 주세요.' });
+        if (!Array.isArray(maps)) return res.status(400).json({ message: '저장할 매핑이 없습니다.' });
+
+        let saved = 0;
+        let removed = 0;
+        for (const m of maps) {
+            if (!m || !['department', 'level', 'user'].includes(m.map_type)) continue;
+            if (m.target_id === undefined || m.target_id === '' || m.target_id === null) continue;
+            if (!m.group_id || Number(m.group_id) === 0) {
+                const [r] = await db.query(
+                    'DELETE FROM tb_eval_group_maps WHERE period_id = ? AND map_type = ? AND target_id = ?',
+                    [period_id, m.map_type, m.target_id]
+                );
+                removed += r.affectedRows || 0;
+                continue;
+            }
+            await db.query(
+                `INSERT INTO tb_eval_group_maps (period_id, map_type, target_id, group_id)
+                 VALUES (?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE group_id = VALUES(group_id)`,
+                [period_id, m.map_type, m.target_id, m.group_id]
+            );
+            saved += 1;
+        }
+        res.json({ message: `매핑 ${saved}건 저장, ${removed}건 해제되었습니다.`, saved, removed });
+    } catch (err) {
+        console.error('[eval] 매핑 일괄 저장 오류:', err.code || err.message);
+        res.status(500).json({ message: '매핑 저장 중 오류가 발생했습니다.' });
+    }
+};
+
+// 매핑 UI용 부서 목록
+exports.listDepartments = async (req, res) => {
+    try {
+        const [rows] = await db.query('SELECT id, text FROM tb_dept ORDER BY id');
+        res.json(rows);
+    } catch (err) {
+        console.error('[eval] 부서 목록 오류:', err.code || err.message);
+        res.status(500).json({ message: err.message });
     }
 };
 

@@ -42,6 +42,100 @@
         </div>
     </div>
 
+    <!-- ===================== 평가 항목 유형 ===================== -->
+    <div class="col-12">
+        <div class="card card-outline card-secondary ev-card mb-0">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fa-solid fa-layer-group me-1"></i>평가 항목 유형
+                    <span class="text-muted ms-2" style="font-size:.74rem;font-weight:400;">
+                        기술부서 · 사업부서 · 임원용 등 대상별 항목 묶음입니다.
+                    </span>
+                </h3>
+                <div class="card-tools">
+                    <button type="button" class="btn btn-outline-primary btn-sm" id="evt-add">
+                        <i class="fas fa-plus"></i> 유형 추가
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm ev-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:70px;">순서</th>
+                                <th style="min-width:170px;">유형명</th>
+                                <th>설명</th>
+                                <th style="width:90px;" class="text-center">항목 수</th>
+                                <th style="width:130px;" class="text-center">관리</th>
+                            </tr>
+                        </thead>
+                        <tbody id="evt-tbody">
+                            <tr><td colspan="5" class="ev-empty">등록된 평가 항목 유형이 없습니다.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== 소속 · 직책별 유형 매핑 ===================== -->
+    <div class="col-12">
+        <div class="card card-outline card-info ev-card mb-0">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fa-solid fa-diagram-project me-1"></i>소속 · 직책별 항목 유형 매핑
+                </h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-3" style="font-size:.78rem;">
+                    대상자의 <strong>직책(평가 레벨)</strong> 또는 <strong>소속(부서)</strong>에 따라 적용할 평가 항목 유형을 지정합니다.<br>
+                    우선순위: <strong>직책 → 소속</strong> · 매핑이 없는 대상자는 전체 항목을 사용합니다.
+                    (선택한 유형의 항목 + 공통 항목이 함께 적용됩니다.)
+                </p>
+                <div class="row g-3">
+                    <div class="col-lg-6">
+                        <h6 class="mb-2" style="font-size:.8rem;font-weight:700;">
+                            <i class="fa-solid fa-building me-1"></i>소속(부서)별
+                        </h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm ev-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>부서</th>
+                                        <th style="width:200px;">적용 항목 유형</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="evm-dept-tbody">
+                                    <tr><td colspan="2" class="ev-empty">부서 정보를 불러오는 중...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <h6 class="mb-2" style="font-size:.8rem;font-weight:700;">
+                            <i class="fa-solid fa-user-tie me-1"></i>직책(평가 레벨)별
+                        </h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm ev-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>직책</th>
+                                        <th style="width:200px;">적용 항목 유형</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="evm-level-tbody">
+                                    <tr><td colspan="2" class="ev-empty">유형을 불러오는 중...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-2 text-muted" id="evm-hint" style="font-size:.74rem;"></div>
+            </div>
+        </div>
+    </div>
+
     <!-- ===================== 평가 항목 ===================== -->
     <div class="col-12">
         <div class="card card-outline card-success ev-card mb-0">
@@ -68,6 +162,7 @@
                             <tr>
                                 <th style="width:70px;">순서</th>
                                 <th style="width:90px;">구분</th>
+                                <th style="width:130px;">유형</th>
                                 <th style="min-width:220px;">항목명 (textarea 라벨)</th>
                                 <th style="width:80px;">배점</th>
                                 <th style="width:80px;">가중치</th>
@@ -78,7 +173,7 @@
                         </thead>
                         <tbody id="evi-tbody">
                             <% if (!items || !items.length) { %>
-                                <tr><td colspan="8" class="ev-empty">평가 항목이 없습니다. <strong>예시 항목 채우기</strong>로 기본 3+1 항목을 생성할 수 있습니다.</td></tr>
+                                <tr><td colspan="9" class="ev-empty">평가 항목이 없습니다. <strong>예시 항목 채우기</strong>로 기본 3+1 항목을 생성할 수 있습니다.</td></tr>
                             <% } %>
                         </tbody>
                     </table>
@@ -210,6 +305,41 @@
     </div>
 </div>
 
+<!-- 항목 유형 모달 -->
+<div class="modal fade" id="evt-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="evt-modal-title">평가 항목 유형 추가</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="evt-id">
+                <div class="row g-2">
+                    <div class="col-8">
+                        <label class="form-label" style="font-size:.78rem;">유형명 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control form-control-sm" id="evt-name"
+                               placeholder="예) 기술부서 / 사업부서 / 임원용">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label" style="font-size:.78rem;">순서</label>
+                        <input type="number" class="form-control form-control-sm" id="evt-sort" value="0">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" style="font-size:.78rem;">설명</label>
+                        <input type="text" class="form-control form-control-sm" id="evt-desc"
+                               placeholder="예) 기술부서 직원에게 적용되는 평가 항목">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                <button type="button" class="btn btn-primary btn-sm" id="evt-save">저장</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- 항목 모달 -->
 <div class="modal fade" id="evi-modal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
@@ -232,6 +362,17 @@
                             <option value="qual">정성평가</option>
                             <option value="quant">정량평가</option>
                         </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" style="font-size:.78rem;">항목 유형</label>
+                        <select class="form-select form-select-sm" id="evi-group">
+                            <option value="">공통 (모든 대상자)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6 d-flex align-items-end">
+                        <div class="text-muted mb-1" style="font-size:.72rem;">
+                            유형을 지정하면 해당 유형이 매핑된 소속·직책의 대상자에게만 적용됩니다.
+                        </div>
                     </div>
                     <div class="col-12">
                         <label class="form-label" style="font-size:.78rem;">안내문 (guide)</label>
@@ -318,8 +459,17 @@
                 division_due: p.division_due, ceo_due: p.ceo_due
             };
         })).replace(/</g, '\\u003c') %>,
-        items: [], roles: [], grades: [], users: []
+        items: [], roles: [], grades: [], users: [],
+        groups: [], maps: [], depts: []
     };
+
+    // 평가 레벨(직책) 라벨 - 매핑 UI용
+    var LEVELS = [
+        { id: 1, label: '팀원' },
+        { id: 2, label: '팀장' },
+        { id: 3, label: '본부장' },
+        { id: 4, label: '대표이사' }
+    ];
 
     function esc(v) {
         return String(v === null || v === undefined ? '' : v)
@@ -467,20 +617,235 @@
             });
     });
 
+    /* ---------------- 항목 유형 ---------------- */
+    function groupName(id) {
+        if (id === null || id === undefined || id === '') return '';
+        var g = state.groups.filter(function (x) { return Number(x.id) === Number(id); })[0];
+        return g ? g.name : '';
+    }
+    function groupOptions(selected, commonLabel) {
+        var html = '<option value="">' + esc(commonLabel || '공통 (모든 대상자)') + '</option>';
+        html += state.groups.map(function (g) {
+            return '<option value="' + g.id + '"' + (Number(selected) === Number(g.id) ? ' selected' : '') + '>'
+                + esc(g.name) + '</option>';
+        }).join('');
+        return html;
+    }
+    function fillGroupSelect(el, selected, commonLabel) {
+        if (!el) return;
+        el.innerHTML = groupOptions(selected, commonLabel);
+    }
+
+    function renderGroups() {
+        var tb = document.getElementById('evt-tbody');
+        if (!tb) return;
+        if (!state.groups.length) {
+            tb.innerHTML = '<tr><td colspan="5" class="ev-empty">등록된 평가 항목 유형이 없습니다. <strong>유형 추가</strong>로 기술부서 · 사업부서 · 임원용 등을 만들어 보세요.</td></tr>';
+            return;
+        }
+        tb.innerHTML = state.groups.map(function (g) {
+            return '<tr>'
+                + '<td>' + g.sort_order + '</td>'
+                + '<td><div style="font-weight:700;">' + esc(g.name) + '</div></td>'
+                + '<td>' + (g.description ? esc(g.description) : '<span class="text-muted">-</span>') + '</td>'
+                + '<td class="text-center">' + Number(g.item_count || 0) + '</td>'
+                + '<td class="text-center">'
+                + '<button class="btn btn-outline-secondary btn-sm" data-tact="edit" data-id="' + g.id + '" title="수정"><i class="fa-solid fa-pen"></i></button> '
+                + '<button class="btn btn-outline-danger btn-sm" data-tact="del" data-id="' + g.id + '" title="삭제"><i class="fa-solid fa-trash"></i></button>'
+                + '</td></tr>';
+        }).join('');
+    }
+
+    function loadGroups() {
+        if (!PERIOD_ID) { renderGroups(); return Promise.resolve(); }
+        return api('/eval/api/groups?period_id=' + PERIOD_ID).then(function (rows) {
+            state.groups = rows || [];
+            renderGroups();
+            // 항목 모달의 유형 select 도 갱신
+            fillGroupSelect(document.getElementById('evi-group'), document.getElementById('evi-group').value);
+        }).catch(function (e) { reportLoadError(document.getElementById('evt-tbody'), e); });
+    }
+
+    function openGroupModal(g) {
+        document.getElementById('evt-id').value = g ? g.id : '';
+        document.getElementById('evt-modal-title').textContent = g ? '평가 항목 유형 수정' : '평가 항목 유형 추가';
+        document.getElementById('evt-name').value = g ? g.name : '';
+        document.getElementById('evt-desc').value = g ? (g.description || '') : '';
+        document.getElementById('evt-sort').value = g ? g.sort_order : (state.groups.length + 1);
+        new bootstrap.Modal(document.getElementById('evt-modal')).show();
+    }
+
+    document.getElementById('evt-add').addEventListener('click', function () {
+        if (!PERIOD_ID) return notify('warning', '기간을 먼저 선택해 주세요');
+        openGroupModal(null);
+    });
+
+    document.getElementById('evt-save').addEventListener('click', function () {
+        var id = document.getElementById('evt-id').value;
+        var body = {
+            name: document.getElementById('evt-name').value,
+            description: document.getElementById('evt-desc').value,
+            sort_order: document.getElementById('evt-sort').value
+        };
+        var req;
+        if (id) {
+            req = api('/eval/api/groups/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        } else {
+            body.period_id = PERIOD_ID;
+            req = api('/eval/api/groups', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        }
+        req.then(function (r) {
+            bootstrap.Modal.getInstance(document.getElementById('evt-modal')).hide();
+            notify('success', r.message || '저장되었습니다');
+            loadGroups().then(function () { loadItems(); renderMaps(); });
+        }).catch(function (e) { notify('error', '실패', e.message); });
+    });
+
+    document.getElementById('evt-tbody').addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-tact]');
+        if (!btn) return;
+        var id = Number(btn.dataset.id);
+        var g = state.groups.filter(function (x) { return Number(x.id) === id; })[0];
+        if (!g) return;
+        if (btn.dataset.tact === 'edit') return openGroupModal(g);
+        confirmBox('유형을 삭제하시겠습니까?',
+            g.name + ' 유형을 삭제합니다. 해당 유형의 항목은 공통 항목으로 변경됩니다.', '삭제')
+            .then(function (ok) {
+                if (!ok) return;
+                api('/eval/api/groups/' + id, { method: 'DELETE' })
+                    .then(function (r) {
+                        notify('success', r.message);
+                        loadGroups().then(function () { loadItems(); renderMaps(); });
+                    })
+                    .catch(function (er) { notify('error', '삭제 실패', er.message); });
+            });
+    });
+
+    /* ---------------- 소속 · 직책별 매핑 ---------------- */
+    function findMap(type, targetId) {
+        var hit = state.maps.filter(function (m) {
+            return m.map_type === type && Number(m.target_id) === Number(targetId);
+        })[0];
+        return hit ? Number(hit.group_id) : '';
+    }
+
+    function renderMaps() {
+        var noGroupsHint = !state.groups.length;
+
+        // 소속(부서)별
+        var dtb = document.getElementById('evm-dept-tbody');
+        if (dtb) {
+            if (!state.depts.length) {
+                dtb.innerHTML = '<tr><td colspan="2" class="ev-empty">등록된 부서가 없습니다.</td></tr>';
+            } else {
+                dtb.innerHTML = state.depts.map(function (d) {
+                    return '<tr data-mtype="department" data-mtid="' + d.id + '">'
+                        + '<td>' + esc(d.text) + '</td>'
+                        + '<td><select class="form-select form-select-sm" data-m="group">'
+                        + groupOptions(findMap('department', d.id), noGroupsHint ? '유형 없음' : '매핑 없음 (전체 항목)')
+                        + '</select></td></tr>';
+                }).join('');
+            }
+        }
+
+        // 직책(평가 레벨)별
+        var ltb = document.getElementById('evm-level-tbody');
+        if (ltb) {
+            ltb.innerHTML = LEVELS.map(function (lv) {
+                return '<tr data-mtype="level" data-mtid="' + lv.id + '">'
+                    + '<td><span class="badge bg-light text-dark me-1">Lv.' + lv.id + '</span>' + lv.label + '</td>'
+                    + '<td><select class="form-select form-select-sm" data-m="group">'
+                    + groupOptions(findMap('level', lv.id), noGroupsHint ? '유형 없음' : '매핑 없음 (전체 항목)')
+                    + '</select></td></tr>';
+            }).join('');
+        }
+
+        var hint = document.getElementById('evm-hint');
+        if (hint) {
+            hint.textContent = noGroupsHint
+                ? '먼저 위에서 평가 항목 유형을 추가해 주세요.'
+                : '유형을 선택하면 즉시 저장됩니다.';
+        }
+    }
+
+    function loadMaps() {
+        if (!PERIOD_ID) { state.maps = []; renderMaps(); return Promise.resolve(); }
+        return api('/eval/api/maps?period_id=' + PERIOD_ID).then(function (rows) {
+            state.maps = rows || [];
+            renderMaps();
+        }).catch(function (e) {
+            reportLoadError(document.getElementById('evm-dept-tbody'), e);
+        });
+    }
+
+    function loadDepts() {
+        return api('/eval/api/departments').then(function (rows) {
+            state.depts = rows || [];
+            renderMaps();
+        }).catch(function (e) {
+            reportLoadError(document.getElementById('evm-dept-tbody'), e);
+        });
+    }
+
+    function saveMapChange(tr) {
+        if (!tr) return;
+        var sel = tr.querySelector('[data-m="group"]');
+        if (!sel) return;
+        var body = {
+            period_id: PERIOD_ID,
+            map_type: tr.dataset.mtype,
+            target_id: tr.dataset.mtid,
+            group_id: sel.value || 0
+        };
+        api('/eval/api/maps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+            .then(function (r) {
+                var gid = body.group_id ? Number(body.group_id) : 0;
+                var others = state.maps.filter(function (m) {
+                    return !(m.map_type === body.map_type && Number(m.target_id) === Number(body.target_id));
+                });
+                if (gid) {
+                    others.push({
+                        map_type: body.map_type,
+                        target_id: Number(body.target_id),
+                        group_id: gid,
+                        group_name: groupName(gid)
+                    });
+                }
+                state.maps = others;
+                notify('success', r.message || '저장되었습니다');
+            })
+            .catch(function (er) { notify('error', '실패', er.message); });
+    }
+
+    ['evm-dept-tbody', 'evm-level-tbody'].forEach(function (id) {
+        var tb = document.getElementById(id);
+        if (!tb) return;
+        tb.addEventListener('change', function (e) {
+            var sel = e.target.closest('select[data-m="group"]');
+            if (!sel) return;
+            saveMapChange(sel.closest('tr'));
+        });
+    });
+
     /* ---------------- 항목 ---------------- */
     function renderItems() {
         var tb = document.getElementById('evi-tbody');
         if (!state.items.length) {
-            tb.innerHTML = '<tr><td colspan="8" class="ev-empty">평가 항목이 없습니다. <strong>예시 항목 채우기</strong>로 기본 3+1 항목을 생성할 수 있습니다.</td></tr>';
+            tb.innerHTML = '<tr><td colspan="9" class="ev-empty">평가 항목이 없습니다. <strong>예시 항목 채우기</strong>로 기본 3+1 항목을 생성할 수 있습니다.</td></tr>';
             return;
         }
         tb.innerHTML = state.items.map(function (it) {
             var typeBadge = it.item_type === 'quant'
                 ? '<span class="badge bg-primary">정량</span>'
                 : '<span class="badge bg-success">정성</span>';
+            var gname = it.group_name || groupName(it.group_id);
+            var groupBadge = gname
+                ? '<span class="badge bg-info text-dark">' + esc(gname) + '</span>'
+                : '<span class="badge bg-light text-dark border">공통</span>';
             return '<tr>'
                 + '<td>' + it.sort_order + '</td>'
                 + '<td>' + typeBadge + '</td>'
+                + '<td>' + groupBadge + '</td>'
                 + '<td><div style="font-weight:700;">' + esc(it.name) + '</div>'
                 + (it.guide ? '<div class="ev-guide">' + esc(it.guide).slice(0, 90) + '</div>' : '') + '</td>'
                 + '<td>' + Number(it.max_score) + '</td>'
@@ -513,6 +878,7 @@
         document.getElementById('evi-weight').value = it ? Number(it.weight) : 1;
         document.getElementById('evi-sort').value = it ? it.sort_order : (state.items.length + 1);
         document.getElementById('evi-required').checked = it ? !!Number(it.is_required) : true;
+        fillGroupSelect(document.getElementById('evi-group'), it ? it.group_id : '');
         new bootstrap.Modal(document.getElementById('evi-modal')).show();
     }
 
@@ -531,7 +897,8 @@
             max_score: document.getElementById('evi-max').value,
             weight: document.getElementById('evi-weight').value,
             sort_order: document.getElementById('evi-sort').value,
-            is_required: document.getElementById('evi-required').checked ? 1 : 0
+            is_required: document.getElementById('evi-required').checked ? 1 : 0,
+            group_id: document.getElementById('evi-group').value || null
         };
         var req;
         if (id) {
@@ -704,7 +1071,10 @@
 
     /* ---------------- 초기 ---------------- */
     renderPeriods();
-    loadItems();
+    // 유형 → 매핑/항목 순으로 로딩 (유형명/유형 select 갱신 필요)
+    loadGroups().then(function () {
+        return Promise.all([loadItems(), loadMaps(), loadDepts()]);
+    }).catch(function () {});
     loadRoles();
     loadGrades();
 })();

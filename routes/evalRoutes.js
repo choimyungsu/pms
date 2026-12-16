@@ -35,6 +35,18 @@ router.post('/api/items/defaults', isAuthenticated, evalController.createDefault
 router.put('/api/items/:id', isAuthenticated, evalController.updateItem);
 router.delete('/api/items/:id', isAuthenticated, evalController.deleteItem);
 
+// 항목 유형 API (기술부서 / 사업부서 / 임원용 등)
+router.get('/api/groups', isAuthenticated, evalController.listGroups);
+router.post('/api/groups', isAuthenticated, evalController.createGroup);
+router.put('/api/groups/:id', isAuthenticated, evalController.updateGroup);
+router.delete('/api/groups/:id', isAuthenticated, evalController.deleteGroup);
+
+// 소속/직책별 유형 매핑 API
+router.get('/api/maps', isAuthenticated, evalController.listMaps);
+router.post('/api/maps', isAuthenticated, evalController.saveMap);
+router.post('/api/maps/bulk', isAuthenticated, evalController.saveMaps);
+router.get('/api/departments', isAuthenticated, evalController.listDepartments);
+
 // 역할 API
 router.get('/api/roles', isAuthenticated, evalController.listRoles);
 router.post('/api/roles', isAuthenticated, evalController.createRole);

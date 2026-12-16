@@ -151,6 +151,8 @@ app.use('/eval', isAuthenticated, evalRoutes); // 인사평가 라우트 연결
 
 // 패치관리용 컬럼/인덱스 사전 점검 (없을 때만 ALTER, 실패해도 서버는 기동)
 const { ensurePatchColumns } = require('./utils/patchSchema');
+// 인사평가 항목 유형(tb_eval_item_groups) / 소속별 매핑(tb_eval_group_maps) 스키마 점검
+const { ensureEvalSchema } = require('./utils/evalSchema');
 
 // SSL/TLS 인증서와 개인 키 읽기
 // - 자체 서명 인증서는 브라우저가 신뢰하지 않아 ERR_CERT_AUTHORITY_INVALID 가 발생합니다.
@@ -172,7 +174,12 @@ const HTTPS_PORT = Number(process.env.PORT || 3443);
 const HTTP_PORT = Number(process.env.HTTP_PORT || 0);
 
 // 서버 시작
-ensurePatchColumns().finally(() => {
+// 패치관리 스키마 → 인사평가 항목 유형/매핑 스키마 순으로 점검한 뒤 리스닝 (둘 다 실패해도 서버는 기동)
+ensurePatchColumns()
+  .catch(() => {})
+  .then(() => ensureEvalSchema())
+  .catch(() => {})
+  .finally(() => {
   if (options) {
     https.createServer(options, app).listen(HTTPS_PORT, () => {
       console.log(`서버가 https://localhost:${HTTPS_PORT} 에서 실행 중입니다.`);
