@@ -292,7 +292,12 @@
             <div class="card-body">
                 <p class="text-muted mb-2" style="font-size:.78rem;">
                     재직 중인 전 직원에 대해 평가서를 생성합니다(퇴사자·대표이사 제외). 이미 생성된 대상자는 건너뜁니다.<br>
-                    팀장/본부장/대표 역할은 <strong>평가 역할</strong>에 지정된 사용자로 자동 배정됩니다.
+                    팀장/본부장/대표 역할은 <strong>평가 역할</strong>에 지정된 사용자로 자동 배정됩니다.<br>
+                    <span class="text-danger">
+                        부서·직책이 변경된 대상자는 <strong>전체 현황</strong> 탭에서 해당 평가서를
+                        <i class="fa-solid fa-trash"></i> 삭제한 뒤 이 버튼으로 다시 생성하면 최신 조직 기준으로 재생성됩니다.
+                        (작성 완료된 평가서도 삭제 가능)
+                    </span>
                 </p>
                 <button type="button" class="btn btn-danger btn-sm" id="evs-generate">
                     <i class="fa-solid fa-user-plus"></i> 이 기간 평가서 생성

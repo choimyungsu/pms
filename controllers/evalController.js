@@ -740,14 +740,42 @@ exports.setGrade = async (req, res) => {
     }
 };
 
-// 관리자: 시트 삭제
+// 관리자: 시트 삭제 (부서 변경 등으로 재생성이 필요할 때 사용)
+//  - 평가서 + 그에 속한 답변을 함께 삭제한다.
+//  - 부서/직책이 변경된 대상자는 삭제 후 '평가서 생성'을 다시 실행하면 최신 조직 기준으로 재생성된다.
 exports.deleteSheet = async (req, res) => {
     const user = req.session.user;
     const { id } = req.params;
     try {
         if (user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
-        await db.query('DELETE FROM tb_eval_sheets WHERE id = ?', [id]);
-        res.json({ message: '삭제되었습니다.' });
+
+        const sheet = await loadSheet(id);
+        if (!sheet) return res.status(404).json({ message: '평가서를 찾을 수 없습니다.' });
+
+        const [ans] = await db.query('SELECT COUNT(*) AS c FROM tb_eval_answers WHERE sheet_id = ?', [id]);
+        const answerCount = Number(ans[0] && ans[0].c) || 0;
+
+        const conn = await db.getConnection();
+        try {
+            await conn.beginTransaction();
+            // FK ON DELETE CASCADE 로도 지워지지만, 실환경 스키마가 다를 수 있어 명시적으로 삭제
+            await conn.query('DELETE FROM tb_eval_answers WHERE sheet_id = ?', [id]);
+            await conn.query('DELETE FROM tb_eval_sheets WHERE id = ?', [id]);
+            await conn.commit();
+        } catch (txErr) {
+            await conn.rollback();
+            throw txErr;
+        } finally {
+            conn.release();
+        }
+
+        const name = sheet.evaluatee_display_name || sheet.evaluatee_name || '대상자';
+        res.json({
+            message: `${name} 평가서를 삭제했습니다.${answerCount ? ` (답변 ${answerCount}건 함께 삭제)` : ''}`
+                + ' 재생성이 필요하면 [기간 · 항목 관리] 탭에서 평가서를 다시 생성하세요.',
+            deleted: Number(id),
+            answers: answerCount
+        });
     } catch (err) {
         console.error('[eval] 시트 삭제 오류:', err.code || err.message);
         res.status(500).json({ message: '삭제 중 오류가 발생했습니다.' });

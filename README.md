@@ -120,7 +120,7 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `POST /eval/api/sheets/:id/submit` | 단계 제출 |
 | `POST /eval/api/sheets/:id/grade` | 등급 수동 지정 (admin) |
 | `POST /eval/api/sheets/:id/reopen` | 확정 취소 (admin) |
-| `DELETE /eval/api/sheets/:id` | 평가서 삭제 (admin) |
+| `DELETE /eval/api/sheets/:id` | 평가서 삭제 (admin) — 답변도 함께 삭제, 재생성 가능 |
 | `POST /eval/api/sheets/generate` | 평가서 일괄 생성 (admin) |
 | `GET/POST/PUT/DELETE /eval/api/periods[/:id]` | 평가 기간 CRUD |
 | `GET/POST/PUT/DELETE /eval/api/items[/:id]` | 평가 항목 CRUD |

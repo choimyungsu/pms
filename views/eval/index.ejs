@@ -351,13 +351,20 @@
                                                     <span class="ev-grade-chip" style="background:#2563eb;"><%= g %></span>
                                                 <% } else { %>-<% } %>
                                             </td>
-                                            <td class="text-center">
-                                                <a class="btn btn-outline-secondary btn-sm" href="/eval/sheet/<%= s.id %>">
+                                            <td class="text-center text-nowrap">
+                                                <a class="btn btn-outline-secondary btn-sm" href="/eval/sheet/<%= s.id %>" title="보기">
                                                     <i class="fa-solid fa-eye"></i>
                                                 </a>
                                                 <% if (s.status === 'finalized') { %>
                                                     <a class="btn btn-outline-success btn-sm" href="/eval/result/<%= s.id %>">결과</a>
                                                 <% } %>
+                                                <button type="button"
+                                                        class="btn btn-outline-danger btn-sm ev-sheet-del"
+                                                        data-id="<%= s.id %>"
+                                                        data-name="<%= s.evaluatee_display_name || s.evaluatee_name || '' %>"
+                                                        title="평가서 삭제 (재생성 가능)">
+                                                    <i class="fa-solid fa-trash"></i>
+                                                </button>
                                             </td>
                                         </tr>
                                     <% }); %>
@@ -406,6 +413,55 @@
 
     var reloadBtn = document.getElementById('ev-reload');
     if (reloadBtn) reloadBtn.addEventListener('click', function () { window.location.reload(); });
+
+    // 관리자: 평가서 삭제 (부서 변경 등으로 재생성이 필요할 때)
+    function askDeleteSheet(id, name) {
+        var doDelete = function () {
+            fetch('/eval/api/sheets/' + id, {
+                method: 'DELETE', credentials: 'same-origin'
+            }).then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                    return b;
+                });
+            }).then(function (b) {
+                if (typeof Swal !== 'undefined') {
+                    return Swal.fire({
+                        icon: 'success', title: '삭제되었습니다',
+                        text: b.message || '', confirmButtonText: '확인'
+                    });
+                }
+                alert(b.message || '삭제되었습니다');
+            }).then(function () {
+                window.location.reload();
+            }).catch(function (e) {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({ icon: 'error', title: '삭제 실패', text: e.message || '', confirmButtonText: '확인' });
+                } else {
+                    alert('삭제 실패\n' + (e.message || ''));
+                }
+            });
+        };
+
+        var title = (name ? name + ' ' : '') + '평가서를 삭제할까요?';
+        var text = '평가서와 작성된 답변이 모두 삭제됩니다. 삭제 후 [기간 · 항목 관리] 탭에서 평가서를 다시 생성하면 최신 부서/직책 기준으로 재생성됩니다.';
+
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                icon: 'warning', title: title, text: text,
+                showCancelButton: true, confirmButtonText: '삭제', cancelButtonText: '취소',
+                confirmButtonColor: '#dc3545'
+            }).then(function (r) { if (r.isConfirmed) doDelete(); });
+        } else if (confirm(title + '\n\n' + text)) {
+            doDelete();
+        }
+    }
+
+    document.querySelectorAll('.ev-sheet-del').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            askDeleteSheet(btn.dataset.id, btn.dataset.name);
+        });
+    });
 
     // 관리 탭으로 바로 열기 (해시)
     if (window.location.hash === '#admin') {

@@ -73,6 +73,13 @@
                     <a href="/eval<% if (period) { %>?period_id=<%= period.id %><% } %>" class="btn btn-outline-secondary btn-sm">
                         <i class="fas fa-arrow-left"></i> 목록
                     </a>
+                    <% if (isAdmin) { %>
+                        <button type="button" class="btn btn-outline-danger btn-sm" id="er-delete"
+                                data-name="<%= sheet.evaluatee_display_name || sheet.evaluatee_name || '' %>"
+                                title="평가서 삭제 (재생성 가능)">
+                            <i class="fa-solid fa-trash"></i> 삭제
+                        </button>
+                    <% } %>
                 </div>
             </div>
         </div>
@@ -293,6 +300,37 @@
                     showCancelButton: true, confirmButtonText: '확정 취소', cancelButtonText: '닫기'
                 }).then(function (r) { if (r.isConfirmed) go(); });
             } else if (confirm('확정을 취소하시겠습니까?')) go();
+        });
+    }
+
+    // 관리자: 평가서 삭제 (부서 변경 등으로 재생성이 필요할 때)
+    var deleteBtn = document.getElementById('er-delete');
+    if (deleteBtn) {
+        deleteBtn.addEventListener('click', function () {
+            var doDelete = function () {
+                api('/eval/api/sheets/' + SHEET_ID, { method: 'DELETE' })
+                    .then(function (b) {
+                        return notify('success', '삭제되었습니다', b.message || '')
+                            .then(function () {
+                                window.location.href = '/eval<%= period ? ("?period_id=" + period.id) : "" %>';
+                            });
+                    })
+                    .catch(function (e) { notify('error', '삭제 실패', e.message); });
+            };
+
+            var name = deleteBtn.dataset.name || '';
+            var title = (name ? name + ' ' : '') + '평가서를 삭제할까요?';
+            var text = '평가서와 작성된 답변이 모두 삭제됩니다. 삭제 후 [기간 · 항목 관리] 탭에서 평가서를 다시 생성하면 최신 부서/직책 기준으로 재생성됩니다.';
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    icon: 'warning', title: title, text: text,
+                    showCancelButton: true, confirmButtonText: '삭제', cancelButtonText: '취소',
+                    confirmButtonColor: '#dc3545'
+                }).then(function (r) { if (r.isConfirmed) doDelete(); });
+            } else if (confirm(title + '\n\n' + text)) {
+                doDelete();
+            }
         });
     }
 })();
