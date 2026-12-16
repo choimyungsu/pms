@@ -73,12 +73,26 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 - **소속·직책별 매핑** (`tb_eval_group_maps`)
   - `map_type='department'` + `target_id=부서 id` (tb_dept)
   - `map_type='level'` + `target_id=평가 레벨 1(팀원)·2(팀장)·3(본부장)·4(대표이사)`
-  - `map_type='user'` + `target_id=user_id` (확장용, UI 미노출)
+  - `map_type='user'` + `target_id=user_id` — **인원별 수동 매핑** (관리 화면에서 사용자 목록에서 선택)
 - **우선순위**: 개인(user) → 직책(level) → 소속(department)
 - **적용 규칙**: 선택된 유형의 항목 + 공통(`group_id IS NULL`) 항목.
   매핑이 하나도 없거나 대상자에게 매핑이 없으면 기존처럼 **전체 항목**을 적용합니다.
 - 평가서 작성(`/eval/sheet/:id`), 결과 리포트(`/eval/result/:id`), 제출 검증·집계(`submitStage`) 모두
   같은 `resolveItemsForSheet()` 로직을 사용합니다.
+
+### 인원별 수동 매핑 + 엑셀 업로드
+**인원별 매핑** — `/eval` 관리 탭의 『인원별 항목 유형 매핑』 카드에서 사용자별로 적용할 항목 유형을 지정합니다.
+이름·부서 검색으로 대상을 찾을 수 있고, 우선순위는 **개인 → 직책(레벨) → 소속(부서)** 입니다.
+(공통 항목 `group_id IS NULL` 은 항상 포함)
+
+**엑셀 템플릿/업로드** — 『평가 항목』 카드의 `템플릿 다운로드` / `엑셀 업로드` 버튼.
+
+- 템플릿 헤더: `유형 | 구분 | 항목명 | 안내문 | 예시 | 배점 | 가중치 | 필수 | 순서 | 사용`
+- `유형` 이 비어 있으면 **공통 항목**으로 등록, 존재하지 않는 유형명이면 **자동으로 새 유형 생성**
+- 헤더 행은 별칭(`항목명`, `유형`, `배점` 등)을 인식해 상위 10행 안에서 자동 탐지 (컬럼 순서 무관)
+- 같은 유형 + 같은 항목명이 이미 있으면 **갱신(UPDATE)**, 없으면 **추가(INSERT)** — 재업로드해도 중복되지 않음
+- `필수`/`사용` 은 `Y/N`, `1/0`, `예/아니오`, `사용/미사용` 모두 허용, 기본값은 필수=Y·사용=Y
+- `구분` 은 `quant`(또는 이름에 '정량')이면 정량, 그 외는 정성
 
 ### 등급
 `tb_eval_grades` 의 구간(min_score ~ max_score)으로 자동 판정. 기본값:
@@ -110,14 +124,16 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `GET/POST/PUT/DELETE /eval/api/periods[/:id]` | 평가 기간 CRUD |
 | `GET/POST/PUT/DELETE /eval/api/items[/:id]` | 평가 항목 CRUD |
 | `POST /eval/api/items/defaults` | 예시 항목 일괄 생성 |
+| `GET /eval/api/items/template?period_id=` | 평가 항목 엑셀 템플릿 다운로드 (.xlsx) |
+| `POST /eval/api/items/upload` | 평가 항목 엑셀 업로드 (multipart `file`, `period_id`) → 유형 자동 생성 + 항목 자동 등록/갱신 |
 | `GET/POST/PUT/DELETE /eval/api/groups[/:id]` | 평가 항목 유형 CRUD (admin) |
-| `GET /eval/api/maps?period_id=` | 소속·직책별 유형 매핑 조회 |
+| `GET /eval/api/maps?period_id=` | 소속·직책·개인별 유형 매핑 조회 |
 | `POST /eval/api/maps` | 매핑 저장/해제 (단건, `group_id=0` 이면 해제) |
 | `POST /eval/api/maps/bulk` | 매핑 일괄 저장 |
 | `GET /eval/api/departments` | 부서 목록 (매핑 UI용) |
 | `GET/POST/DELETE /eval/api/roles[/:id]` | 평가 역할 CRUD |
 | `GET /eval/api/grades`, `PUT /eval/api/grades/:id` | 등급 기준 |
-| `GET /eval/api/users` | 사용자 목록 |
+| `GET /eval/api/users` | 사용자 목록 (평가 레벨 `eval_level` 포함, 인원별 매핑 UI용) |
 
 ### 데이터 모델 (8개 테이블)
 
@@ -134,7 +150,7 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `tb_eval_items.group_id` | 항목이 속한 유형 (NULL = 공통 항목) |
 
 ### 운영 반영 (필수)
-프로덕션 DB에 아래 DDL을 먼저 적용해야 합니다.
+프로덕션 DB에 아래 DDL을 먼저 적용해야 합니다. (K-6 인원별 매핑·엑셀 기능은 **스키마 변경 없음** — 서버 재시작만으로 반영)
 
 ```bash
 mysql -u <user> -p <db> < create_eval_tables.sql

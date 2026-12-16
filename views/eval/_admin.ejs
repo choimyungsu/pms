@@ -136,6 +136,47 @@
         </div>
     </div>
 
+    <!-- ===================== 인원별 항목 유형 매핑 ===================== -->
+    <div class="col-12">
+        <div class="card card-outline card-dark ev-card mb-0">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fa-solid fa-user-pen me-1"></i>인원별 항목 유형 매핑
+                    <span class="text-muted ms-2" style="font-size:.74rem;font-weight:400;">
+                        특정 인원에게만 다른 유형을 적용합니다. (개인 매핑이 소속·직책보다 우선)
+                    </span>
+                </h3>
+                <div class="card-tools">
+                    <input type="text" class="form-control form-control-sm" id="evm-user-search"
+                           placeholder="이름 · 부서 검색" style="width:180px;">
+                </div>
+            </div>
+            <div class="card-body p-0" style="max-height:360px;overflow:auto;">
+                <div class="table-responsive">
+                    <table class="table table-sm ev-table mb-0">
+                        <thead class="sticky-top bg-body">
+                            <tr>
+                                <th style="min-width:120px;">이름</th>
+                                <th style="width:150px;">소속</th>
+                                <th style="width:150px;">평가 레벨</th>
+                                <th style="min-width:200px;">적용 항목 유형 (개인)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="evm-user-tbody">
+                            <tr><td colspan="4" class="ev-empty">사용자 정보를 불러오는 중...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer py-2 text-muted" style="font-size:.74rem;">
+                <i class="fa-solid fa-circle-info me-1"></i>
+                개인 매핑을 비워두면 아래 우선순위에 따라 직책 → 소속 매핑이 적용됩니다.
+                적용 우선순위: <strong>개인 → 직책(레벨) → 소속(부서)</strong>
+                <span class="ms-2" id="evm-user-count"></span>
+            </div>
+        </div>
+    </div>
+
     <!-- ===================== 평가 항목 ===================== -->
     <div class="col-12">
         <div class="card card-outline card-success ev-card mb-0">
@@ -146,7 +187,16 @@
                         정량·정성 항목을 textarea(서술형)로 등록합니다.
                     </span>
                 </h3>
-                <div class="card-tools d-flex gap-2">
+                <div class="card-tools d-flex gap-2 flex-wrap">
+                    <button type="button" class="btn btn-outline-success btn-sm" id="evi-template"
+                            title="유형·항목명 등을 입력할 수 있는 엑셀 양식을 내려받습니다.">
+                        <i class="fa-solid fa-file-arrow-down"></i> 템플릿 다운로드
+                    </button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" id="evi-upload-btn"
+                            title="작성한 엑셀을 업로드하면 유형별 평가항목이 자동 등록됩니다.">
+                        <i class="fa-solid fa-file-arrow-up"></i> 엑셀 업로드
+                    </button>
+                    <input type="file" id="evi-file" accept=".xlsx,.xls" style="display:none;">
                     <button type="button" class="btn btn-outline-secondary btn-sm" id="evi-defaults">
                         <i class="fa-solid fa-wand-magic-sparkles"></i> 예시 항목 채우기
                     </button>
@@ -1069,11 +1119,109 @@
             });
     });
 
+    /* ---------------- 인원별 항목 유형 매핑 ---------------- */
+    function renderUserMaps() {
+        var tb = document.getElementById('evm-user-tbody');
+        if (!tb) return;
+        var kw = (document.getElementById('evm-user-search') || {}).value || '';
+        kw = kw.trim().toLowerCase();
+        var rows = state.users.filter(function (u) {
+            if (!kw) return true;
+            return (String(u.name || '') + ' ' + String(u.dept_name || '')).toLowerCase().indexOf(kw) >= 0;
+        });
+        if (!rows.length) {
+            tb.innerHTML = '<tr><td colspan="4" class="ev-empty">'
+                + (state.users.length ? '검색 결과가 없습니다.' : '사용자 정보가 없습니다.') + '</td></tr>';
+            return;
+        }
+        var noGroups = !state.groups.length;
+        tb.innerHTML = rows.map(function (u) {
+            var lv = Number(u.eval_level) || 1;
+            var lvLabel = (LEVELS.filter(function (x) { return x.id === lv; })[0] || {}).label || ('Lv.' + lv);
+            return '<tr data-mtype="user" data-mtid="' + u.id + '">'
+                + '<td><strong>' + esc(u.name) + '</strong></td>'
+                + '<td>' + esc(u.dept_name || '-') + '</td>'
+                + '<td><span class="badge bg-light text-dark">' + lvLabel + '</span></td>'
+                + '<td><select class="form-select form-select-sm" data-m="group">'
+                + groupOptions(findMap('user', u.id), noGroups ? '유형 없음' : '개인 매핑 없음 (자동 적용)')
+                + '</select></td></tr>';
+        }).join('');
+        var cnt = document.getElementById('evm-user-count');
+        if (cnt) cnt.textContent = '· 전체 ' + state.users.length + '명';
+    }
+
+    function loadUsersForMap() {
+        if (state.users.length) { renderUserMaps(); return Promise.resolve(); }
+        return api('/eval/api/users').then(function (rows) {
+            state.users = rows || [];
+            renderUserMaps();
+        }).catch(function (e) { reportLoadError(document.getElementById('evm-user-tbody'), e); });
+    }
+
+    // 인원별 매핑 테이블의 change 처리 (부서/레벨 테이블과 동일한 규칙)
+    (function () {
+        var tb = document.getElementById('evm-user-tbody');
+        if (!tb) return;
+        tb.addEventListener('change', function (e) {
+            var sel = e.target.closest('select[data-m="group"]');
+            if (!sel) return;
+            saveMapChange(sel.closest('tr'));
+        });
+        var search = document.getElementById('evm-user-search');
+        if (search) search.addEventListener('input', renderUserMaps);
+    })();
+
+    /* ---------------- 평가 항목 엑셀 (템플릿 / 업로드) ---------------- */
+    document.getElementById('evi-template').addEventListener('click', function () {
+        if (!PERIOD_ID) return notify('warning', '기간을 먼저 선택해 주세요');
+        window.location.href = '/eval/api/items/template?period_id=' + PERIOD_ID;
+    });
+
+    document.getElementById('evi-upload-btn').addEventListener('click', function () {
+        if (!PERIOD_ID) return notify('warning', '기간을 먼저 선택해 주세요');
+        var input = document.getElementById('evi-file');
+        input.value = '';
+        input.click();
+    });
+
+    document.getElementById('evi-file').addEventListener('change', function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (!/\.(xlsx|xls)$/i.test(file.name)) {
+            return notify('error', '엑셀 파일만 업로드할 수 있습니다', '.xlsx 또는 .xls 파일을 선택해 주세요.');
+        }
+        var fd = new FormData();
+        fd.append('file', file);
+        fd.append('period_id', PERIOD_ID);
+
+        notify('info', '엑셀 업로드 중...');
+        fetch('/eval/api/items/upload', { method: 'POST', credentials: 'same-origin', body: fd })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                    return b;
+                });
+            })
+            .then(function (r) {
+                notify('success', r.message || '업로드되었습니다');
+                // 유형·항목·매핑을 모두 다시 읽어옴 (엑셀에서 유형이 새로 생길 수 있음)
+                loadGroups().then(function () {
+                    return Promise.all([loadItems(), loadMaps()]);
+                }).then(function () { renderUserMaps(); });
+            })
+            .catch(function (er) {
+                notify('error', '엑셀 업로드 실패', er.message || '파일을 업로드하지 못했습니다.');
+            })
+            .finally(function () { e.target.value = ''; });
+    });
+
     /* ---------------- 초기 ---------------- */
     renderPeriods();
     // 유형 → 매핑/항목 순으로 로딩 (유형명/유형 select 갱신 필요)
     loadGroups().then(function () {
         return Promise.all([loadItems(), loadMaps(), loadDepts()]);
+    }).then(function () {
+        return loadUsersForMap();
     }).catch(function () {});
     loadRoles();
     loadGrades();

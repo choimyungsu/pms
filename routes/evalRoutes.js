@@ -35,6 +35,10 @@ router.post('/api/items/defaults', isAuthenticated, evalController.createDefault
 router.put('/api/items/:id', isAuthenticated, evalController.updateItem);
 router.delete('/api/items/:id', isAuthenticated, evalController.deleteItem);
 
+// 항목 엑셀 (템플릿 다운로드 / 업로드 → 유형별 항목 자동 등록)
+router.get('/api/items/template', isAuthenticated, evalController.downloadItemsTemplate);
+router.post('/api/items/upload', isAuthenticated, evalController.uploadItemExcel, evalController.importItemsExcel);
+
 // 항목 유형 API (기술부서 / 사업부서 / 임원용 등)
 router.get('/api/groups', isAuthenticated, evalController.listGroups);
 router.post('/api/groups', isAuthenticated, evalController.createGroup);

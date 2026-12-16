@@ -1,4 +1,6 @@
 const db = require('../config/db');
+const multer = require('multer');
+const xlsx = require('xlsx');
 
 /* ============================================================
  * 인사평가 모듈
@@ -984,6 +986,301 @@ exports.deleteItem = async (req, res) => {
 };
 
 /* ------------------------------------------------------------
+ * 관리자 API - 평가 항목 엑셀 (템플릿 다운로드 / 업로드)
+ *   엑셀의 '유형' 컬럼으로 유형별 항목을 한 번에 등록합니다.
+ *   - 이미 있는 유형명이면 그 유형에 저장, 없으면 유형을 자동 생성
+ *   - 유형이 비거나 "공통" 이면 공통 항목(group_id NULL)
+ *   - 같은 기간 + 같은 유형 + 같은 항목명이 있으면 덮어쓰기(update)
+ * ---------------------------------------------------------- */
+const ITEM_EXCEL_HEADER = ['유형', '구분', '항목명', '안내문', '예시', '배점', '가중치', '필수', '순서', '사용'];
+
+const ITEM_IMPORT_ALIASES = {
+    group_name: ['유형', '항목유형', '항목 유형', '유형명', '평가유형'],
+    item_type: ['구분', '종류', '평가구분'],
+    name: ['항목명', '항목', '항목 이름', '항목명(라벨)', 'name'],
+    guide: ['안내문', '안내', '설명', 'guide'],
+    placeholder: ['예시', 'placeholder', '플레이스홀더'],
+    max_score: ['배점', '최대점수', 'max score'],
+    weight: ['가중치', 'weight'],
+    is_required: ['필수', '필수여부', 'required'],
+    sort_order: ['순서', '정렬', 'sort'],
+    is_active: ['사용', '사용여부', '활성', 'active']
+};
+
+function normHeader(v) {
+    return String(v === null || v === undefined ? '' : v).replace(/\s+/g, '').toLowerCase();
+}
+
+function parseExcelBool(v, dflt) {
+    if (v === null || v === undefined) return dflt;
+    const s = String(v).trim().toLowerCase();
+    if (!s) return dflt;
+    if (['y', 'yes', '1', 'true', '예', 'o', '사용', '필수'].includes(s)) return true;
+    if (['n', 'no', '0', 'false', '아니오', '미사용', 'x'].includes(s)) return false;
+    return dflt;
+}
+
+// 템플릿 다운로드
+exports.downloadItemsTemplate = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+
+        const periodId = req.query.period_id;
+        let groups = [];
+        if (periodId) {
+            try { groups = await loadGroups(periodId); } catch (e) { groups = []; }
+        }
+
+        const ws = xlsx.utils.aoa_to_sheet([ITEM_EXCEL_HEADER]);
+        ws['!cols'] = [
+            { wch: 16 }, { wch: 10 }, { wch: 44 }, { wch: 50 }, { wch: 40 },
+            { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }
+        ];
+
+        const guideRows = [
+            ['평가 항목 엑셀 업로드 안내'],
+            [],
+            ['1. "평가항목" 시트의 2행부터 한 줄에 항목 1건씩 입력합니다. (1행 머리글은 변경하지 마세요)'],
+            ['2. 유형: 기술부서 / 사업부서 / 임원용 등. 이미 등록된 유형명이면 그 유형에 저장되고, 없으면 새 유형을 자동 생성합니다.'],
+            ['3. 유형을 비우거나 "공통"으로 입력하면 모든 대상자에게 적용되는 공통 항목이 됩니다.'],
+            ['4. 구분: 정성 / 정량  (비우면 정성)'],
+            ['5. 필수 / 사용: Y 또는 N  (비우면 각각 Y)'],
+            ['6. 배점(기본 100), 가중치(기본 1), 순서(비우면 입력 순서대로)'],
+            ['7. 같은 기간에 같은 유형·같은 항목명이 이미 있으면 새로 만들지 않고 내용을 덮어씁니다.'],
+            [],
+            ['[현재 등록된 평가 항목 유형]']
+        ];
+        if (groups.length) {
+            groups.forEach((g) => guideRows.push([g.name, g.description || '']));
+        } else {
+            guideRows.push(['(등록된 유형 없음)']);
+        }
+
+        const wsGuide = xlsx.utils.aoa_to_sheet(guideRows);
+        wsGuide['!cols'] = [{ wch: 110 }, { wch: 30 }];
+
+        const wb = xlsx.utils.book_new();
+        xlsx.utils.book_append_sheet(wb, ws, '평가항목');
+        xlsx.utils.book_append_sheet(wb, wsGuide, '안내');
+
+        const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+        const fileName = '평가항목_템플릿.xlsx';
+
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="eval_items_template.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`
+        );
+        res.send(buf);
+    } catch (err) {
+        console.error('[eval] 항목 템플릿 오류:', err.code || err.message);
+        res.status(500).json({ message: '템플릿 생성 중 오류가 발생했습니다.' });
+    }
+};
+
+// 업로드 미들웨어 (메모리 버퍼 사용 → 임시 파일을 남기지 않음)
+const evalExcelMulter = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (/\.(xlsx|xls)$/i.test(file.originalname || '')) return cb(null, true);
+        const e = new Error('엑셀 파일(.xlsx, .xls)만 업로드할 수 있습니다.');
+        e.status = 400;
+        return cb(e);
+    }
+});
+
+exports.uploadItemExcel = (req, res, next) => {
+    evalExcelMulter.single('file')(req, res, (err) => {
+        if (!err) return next();
+        const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : (err.status || 400);
+        const msg = err.code === 'LIMIT_FILE_SIZE'
+            ? '파일 크기가 5MB를 초과했습니다.'
+            : (err.message || '파일 업로드 중 오류가 발생했습니다.');
+        return res.status(status).json({ message: msg });
+    });
+};
+
+// 엑셀 업로드 → 유형별 평가 항목 자동 등록
+exports.importItemsExcel = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+        if (!req.file || !req.file.buffer) {
+            return res.status(400).json({ message: '업로드할 엑셀 파일을 선택해 주세요.' });
+        }
+
+        const periodId = Number((req.body && req.body.period_id) || req.query.period_id);
+        if (!periodId) return res.status(400).json({ message: '평가 기간을 선택해 주세요.' });
+
+        const [periodRows] = await db.query('SELECT id FROM tb_eval_periods WHERE id = ?', [periodId]);
+        if (!periodRows.length) return res.status(404).json({ message: '평가 기간을 찾을 수 없습니다.' });
+
+        let wb;
+        try {
+            wb = xlsx.read(req.file.buffer, { type: 'buffer' });
+        } catch (e) {
+            return res.status(400).json({ message: '엑셀 파일을 읽지 못했습니다. 파일이 손상되었거나 엑셀 형식이 아닙니다.' });
+        }
+
+        // 시트 선택: 이름에 '항목' 이 포함된 시트 우선, 없으면 첫 시트
+        const sheetName = wb.SheetNames.find((n) => String(n).includes('항목')) || wb.SheetNames[0];
+        const sheet = sheetName ? wb.Sheets[sheetName] : null;
+        if (!sheet) return res.status(400).json({ message: '엑셀 시트를 찾을 수 없습니다.' });
+
+        const rows = xlsx.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+        if (!rows.length) return res.status(400).json({ message: '엑셀 시트가 비어 있습니다.' });
+
+        // 머리글 행 찾기 (앞 10행 안에서 '항목명' 컬럼이 있는 행)
+        const nameHeaders = ITEM_IMPORT_ALIASES.name.map(normHeader);
+        let headerIdx = -1;
+        for (let i = 0; i < Math.min(rows.length, 10); i++) {
+            const r = rows[i] || [];
+            if (r.some((c) => nameHeaders.includes(normHeader(c)))) { headerIdx = i; break; }
+        }
+        if (headerIdx < 0) {
+            return res.status(400).json({ message: "머리글(항목명) 행을 찾을 수 없습니다. 템플릿 양식을 사용해 주세요." });
+        }
+
+        const headerRow = rows[headerIdx] || [];
+        const colIdx = {};
+        Object.keys(ITEM_IMPORT_ALIASES).forEach((key) => {
+            const set = ITEM_IMPORT_ALIASES[key].map(normHeader);
+            const idx = headerRow.findIndex((c) => set.includes(normHeader(c)));
+            if (idx >= 0) colIdx[key] = idx;
+        });
+        if (colIdx.name === undefined) {
+            return res.status(400).json({ message: "'항목명' 컬럼이 필요합니다." });
+        }
+
+        const cell = (row, key) => {
+            const i = colIdx[key];
+            if (i === undefined) return '';
+            const v = row[i];
+            return v === null || v === undefined ? '' : String(v).trim();
+        };
+
+        // 기존 유형/항목 로드
+        const groups = await loadGroups(periodId);
+        const groupByName = {};
+        groups.forEach((g) => { groupByName[String(g.name).trim().toLowerCase()] = g; });
+        let nextGroupSort = groups.reduce((m, g) => Math.max(m, Number(g.sort_order) || 0), 0) + 1;
+
+        const [existingItems] = await db.query('SELECT * FROM tb_eval_items WHERE period_id = ?', [periodId]);
+
+        const conn = await db.getConnection();
+        let created = 0;
+        let updated = 0;
+        let groupsCreated = 0;
+        let skipped = 0;
+        const errors = [];
+
+        try {
+            await conn.beginTransaction();
+
+            const dataRows = rows.slice(headerIdx + 1);
+            for (let i = 0; i < dataRows.length; i++) {
+                const row = dataRows[i] || [];
+                const excelRowNo = headerIdx + 1 + i + 1;
+                const name = cell(row, 'name');
+                if (!name) { skipped += 1; continue; }
+                if (nameHeaders.includes(normHeader(name))) { skipped += 1; continue; } // 반복 머리글 행
+
+                // 유형 (없으면 자동 생성)
+                const gname = cell(row, 'group_name');
+                let groupId = null;
+                if (gname && gname !== '공통' && gname !== '-') {
+                    const gkey = gname.toLowerCase();
+                    let g = groupByName[gkey];
+                    if (!g) {
+                        const [ir] = await conn.query(
+                            `INSERT INTO tb_eval_item_groups (period_id, name, description, sort_order, is_active)
+                             VALUES (?, ?, ?, ?, 1)`,
+                            [periodId, gname, '엑셀 업로드로 생성', nextGroupSort++]
+                        );
+                        g = { id: ir.insertId, name: gname };
+                        groupByName[gkey] = g;
+                        groupsCreated += 1;
+                    }
+                    groupId = Number(g.id);
+                }
+
+                const typeRaw = cell(row, 'item_type').toLowerCase();
+                const itemType = (typeRaw === 'quant' || typeRaw.includes('정량')) ? 'quant' : 'qual';
+                const guide = cell(row, 'guide') || null;
+                const placeholder = cell(row, 'placeholder') || null;
+
+                let maxScore = cell(row, 'max_score') === '' ? 100 : Number(cell(row, 'max_score'));
+                let weight = cell(row, 'weight') === '' ? 1 : Number(cell(row, 'weight'));
+                if (!Number.isFinite(maxScore) || maxScore <= 0) maxScore = 100;
+                if (!Number.isFinite(weight) || weight <= 0) weight = 1;
+                const sortRaw = cell(row, 'sort_order');
+                const sortOrder = sortRaw === '' ? (i + 1) : (Number(sortRaw) || (i + 1));
+                const isRequired = parseExcelBool(cell(row, 'is_required'), true) ? 1 : 0;
+                const isActive = parseExcelBool(cell(row, 'is_active'), true) ? 1 : 0;
+
+                const dup = existingItems.find((it) =>
+                    String(it.name).trim().toLowerCase() === name.toLowerCase() &&
+                    Number(it.group_id || 0) === Number(groupId || 0)
+                );
+
+                if (dup) {
+                    await conn.query(
+                        `UPDATE tb_eval_items
+                            SET item_type = ?, guide = ?, placeholder = ?, max_score = ?, weight = ?,
+                                is_required = ?, sort_order = ?, is_active = ?
+                          WHERE id = ?`,
+                        [itemType, guide, placeholder, maxScore, weight, isRequired, sortOrder, isActive, dup.id]
+                    );
+                    dup.item_type = itemType;
+                    dup.guide = guide;
+                    dup.placeholder = placeholder;
+                    dup.max_score = maxScore;
+                    dup.weight = weight;
+                    dup.is_required = isRequired;
+                    dup.sort_order = sortOrder;
+                    dup.is_active = isActive;
+                    updated += 1;
+                } else {
+                    const [ir] = await conn.query(
+                        `INSERT INTO tb_eval_items
+                            (period_id, group_id, name, item_type, input_type, guide, placeholder,
+                             max_score, weight, is_required, sort_order, is_active)
+                         VALUES (?, ?, ?, ?, 'textarea', ?, ?, ?, ?, ?, ?, ?)`,
+                        [periodId, groupId, name, itemType, guide, placeholder, maxScore, weight, isRequired, sortOrder, isActive]
+                    );
+                    existingItems.push({ id: ir.insertId, name, group_id: groupId });
+                    created += 1;
+                }
+            }
+
+            await conn.commit();
+        } catch (e) {
+            await conn.rollback();
+            throw e;
+        } finally {
+            conn.release();
+        }
+
+        const parts = [];
+        if (groupsCreated) parts.push(`새 유형 ${groupsCreated}개 생성`);
+        parts.push(`항목 ${created}건 추가`);
+        if (updated) parts.push(`${updated}건 갱신`);
+
+        res.json({
+            message: `엑셀 업로드 완료: ${parts.join(', ')}`,
+            created,
+            updated,
+            groupsCreated,
+            skipped,
+            errors
+        });
+    } catch (err) {
+        console.error('[eval] 항목 엑셀 업로드 오류:', err.code || err.message);
+        res.status(500).json({ message: '엑셀 업로드 중 오류가 발생했습니다.' });
+    }
+};
+
+/* ------------------------------------------------------------
  * 관리자 API - 평가 항목 유형 (tb_eval_item_groups)
  *   기술부서 / 사업부서 / 임원용 등 항목 묶음
  * ---------------------------------------------------------- */
@@ -1246,7 +1543,16 @@ exports.deleteRole = async (req, res) => {
 exports.listUsers = async (req, res) => {
     try {
         const [rows] = await db.query(
-            `SELECT u.id, u.name, u.email, u.role, u.department_id, d.text AS dept_name
+            `SELECT u.id, u.name, u.email, u.role, u.department_id, d.text AS dept_name,
+                    COALESCE((
+                        SELECT MAX(CASE r.eval_role
+                                     WHEN 'ceo' THEN 4
+                                     WHEN 'division_head' THEN 3
+                                     WHEN 'team_leader' THEN 2
+                                     ELSE 1 END)
+                          FROM tb_eval_roles r
+                         WHERE r.user_id = u.id
+                    ), 1) AS eval_level
                FROM tb_user u
                LEFT JOIN tb_dept d ON d.id = u.department_id
               WHERE u.is_resigned = 0
