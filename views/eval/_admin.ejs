@@ -236,7 +236,9 @@
     <div class="col-lg-6">
         <div class="card card-outline card-warning ev-card mb-0">
             <div class="card-header">
-                <h3 class="card-title"><i class="fa-solid fa-user-shield me-1"></i>평가 역할 (권한)</h3>
+                <h3 class="card-title"><i class="fa-solid fa-user-shield me-1"></i>평가 역할 (권한)
+                    <small class="text-muted ms-1" style="font-size:.7rem;font-weight:400;">선택한 기간(연도) 기준</small>
+                </h3>
                 <div class="card-tools">
                     <button type="button" class="btn btn-warning btn-sm" id="evr-add">
                         <i class="fas fa-plus"></i> 역할 지정
@@ -489,6 +491,8 @@
                 </div>
                 <div class="alert alert-light border mb-0" style="font-size:.76rem;">
                     <i class="fa-solid fa-circle-info me-1"></i>
+                    평가 역할은 <strong>평가 기간(연도)별로 분리</strong>되어 저장됩니다. 지금 지정하는 역할은
+                    <strong id="evr-period-hint">선택한 기간</strong>에만 적용되며, 다른 연도의 평가 기준에는 영향을 주지 않습니다.<br>
                     평가서 생성 시 역할에 따라 평가자가 자동 배정됩니다.
                     팀장/본부장은 해당 사용자의 소속 부서를 기준으로 매칭됩니다.
                 </div>
@@ -1001,9 +1005,9 @@
         });
     });
 
-    /* ---------------- 역할 ---------------- */
+    /* ---------------- 역할 (평가 기간별) ---------------- */
     function loadRoles() {
-        return api('/eval/api/roles').then(function (rows) {
+        return api('/eval/api/roles' + (PERIOD_ID ? '?period_id=' + PERIOD_ID : '')).then(function (rows) {
             state.roles = rows || [];
             var tb = document.getElementById('evr-tbody');
             if (!state.roles.length) {
@@ -1026,7 +1030,7 @@
     document.getElementById('evr-add').addEventListener('click', function () {
         var sel = document.getElementById('evr-user');
         if (!state.users.length) {
-            return api('/eval/api/users').then(function (rows) {
+            return api('/eval/api/users' + (PERIOD_ID ? '?period_id=' + PERIOD_ID : '')).then(function (rows) {
                 state.users = rows || [];
                 fillUserSelect();
                 new bootstrap.Modal(document.getElementById('evr-modal')).show();
@@ -1049,7 +1053,8 @@
     document.getElementById('evr-save').addEventListener('click', function () {
         var body = {
             user_id: document.getElementById('evr-user').value,
-            eval_role: document.getElementById('evr-role').value
+            eval_role: document.getElementById('evr-role').value,
+            period_id: PERIOD_ID
         };
         api('/eval/api/roles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
             .then(function (r) {
@@ -1156,8 +1161,7 @@
     }
 
     function loadUsersForMap() {
-        if (state.users.length) { renderUserMaps(); return Promise.resolve(); }
-        return api('/eval/api/users').then(function (rows) {
+        return api('/eval/api/users' + (PERIOD_ID ? '?period_id=' + PERIOD_ID : '')).then(function (rows) {
             state.users = rows || [];
             renderUserMaps();
         }).catch(function (e) { reportLoadError(document.getElementById('evm-user-tbody'), e); });

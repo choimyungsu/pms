@@ -121,7 +121,8 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `POST /eval/api/sheets/:id/grade` | 등급 수동 지정 (admin) |
 | `POST /eval/api/sheets/:id/reopen` | 확정 취소 (admin) |
 | `DELETE /eval/api/sheets/:id` | 평가서 삭제 (admin) — 답변도 함께 삭제, 재생성 가능 |
-| `POST /eval/api/sheets/generate` | 평가서 일괄 생성 (admin) |
+| `POST /eval/api/sheets/generate` | 평가서 일괄 생성 (admin) — 재직자 전체(퇴사자·대표이사 제외), 기존 평가서는 건너뜀 |
+| `POST /eval/api/sheets/generate-single` | 평가서 개별 생성 (admin) — `{ period_id, user_id }`, 이미 있으면 409 |
 | `GET/POST/PUT/DELETE /eval/api/periods[/:id]` | 평가 기간 CRUD |
 | `GET/POST/PUT/DELETE /eval/api/items[/:id]` | 평가 항목 CRUD |
 | `POST /eval/api/items/defaults` | 예시 항목 일괄 생성 |
@@ -132,9 +133,9 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `POST /eval/api/maps` | 매핑 저장/해제 (단건, `group_id=0` 이면 해제) |
 | `POST /eval/api/maps/bulk` | 매핑 일괄 저장 |
 | `GET /eval/api/departments` | 부서 목록 (매핑 UI용) |
-| `GET/POST/DELETE /eval/api/roles[/:id]` | 평가 역할 CRUD |
+| `GET/POST/DELETE /eval/api/roles[/:id]` | 평가 역할 CRUD — **평가 기간(연도)별** (`?period_id=`) |
 | `GET /eval/api/grades`, `PUT /eval/api/grades/:id` | 등급 기준 |
-| `GET /eval/api/users` | 사용자 목록 (평가 레벨 `eval_level` 포함, 인원별 매핑 UI용) |
+| `GET /eval/api/users` | 사용자 목록 (평가 레벨 `eval_level` 포함) — `?period_id=` 지정 시 해당 기간의 역할 기준 레벨 |
 
 ### 데이터 모델 (8개 테이블)
 
@@ -142,7 +143,7 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 |---|---|
 | `tb_eval_periods` | 평가 기간(연도), 단계별 마감일, `is_current` |
 | `tb_eval_items` | 평가 항목 (period별, 정량/정성, 가중치, textarea) |
-| `tb_eval_roles` | 평가 역할 (user_id + eval_role UNIQUE) |
+| `tb_eval_roles` | 평가 역할 — **기간별** (`period_id`, user_id, eval_role UNIQUE) |
 | `tb_eval_sheets` | 평가서 (period + evaluatee UNIQUE), 단계별 총점/제출시각, 최종 등급 |
 | `tb_eval_answers` | 항목별 답변·점수 (sheet + item + stage UNIQUE) |
 | `tb_eval_grades` | 등급 구간 기준 |
@@ -150,12 +151,43 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `tb_eval_group_maps` | 소속(부서)·직책(레벨)·개인 → 유형 매핑 |
 | `tb_eval_items.group_id` | 항목이 속한 유형 (NULL = 공통 항목) |
 
+### 평가 기간(연도)별 기준 분리 (K-9)
+평가 기간(예: 2025 / 2026)마다 **모든 기준이 기간 단위로 분리**됩니다.
+
+| 기준 | 기간 스코프 | 비고 |
+|---|---|---|
+| 평가 항목 `tb_eval_items` | `period_id` | 기간별 항목 세트 |
+| 항목 유형 `tb_eval_item_groups` | `period_id` | 기간별 유형 |
+| 소속/직책/개인 매핑 `tb_eval_group_maps` | `period_id` | 기간별 매핑 |
+| 등급표 `tb_eval_grades` | `period_id` | 기간별 등급 구간 |
+| 평가 역할 `tb_eval_roles` | `period_id` (K-9 신규) | 기간별 팀장/본부장/대표 |
+| 평가서 `tb_eval_sheets` | `period_id` | 기간별 평가서 |
+
+- `/eval?period_id=` 로 기간을 전환하면 `getActor(userId, periodId)` 가 해당 기간의 역할만 읽고, 일괄/개별 평가서 생성·평가 레벨·평가자 배정 모두 그 기간 역할만 사용합니다.
+- 해당 기간에 역할이 하나도 없으면 기존(기간 미지정) 역할로 폴백해 이전 데이터가 계속 동작합니다.
+- 관리자 UI의 [평가 역할] 카드 우측에 "선택한 기간(연도) 기준" 표기, 역할 지정 시 현재 기간 id 를 함께 전송합니다.
+- 관리자 [전체 현황] 탭 카드 우측의 **개별 평가서 생성** 버튼 → 대상자 1명 선택 모달 → `POST /eval/api/sheets/generate-single`. 기존 일괄 생성(`평가서 일괄 생성` / `기간·항목 관리` 탭)은 유지됩니다.
+- 오류 응답: 이미 평가서 존재 → 409 (`sheetId` 반환), 대표이사 → 400, 퇴사자/미존재 → 404, 비관리자 → 403.
+
 ### 운영 반영 (필수)
 프로덕션 DB에 아래 DDL을 먼저 적용해야 합니다. (K-6 인원별 매핑·엑셀 기능은 **스키마 변경 없음** — 서버 재시작만으로 반영)
 
 ```bash
 mysql -u <user> -p <db> < create_eval_tables.sql
 ```
+
+**K-9 (기간별 평가 기준 분리): `tb_eval_roles.period_id` 스키마 변경 있음.**
+재기동 시 `utils/evalSchema.js` 가 자동 마이그레이션하지만, 수동으로 먼저 적용하려면 아래 4문장을 실행하세요.
+(기존 역할은 최신(현재) 기간으로 백필됩니다.)
+
+```sql
+ALTER TABLE `tb_eval_roles` ADD COLUMN `period_id` INT(11) NULL DEFAULT NULL COMMENT '평가 기간 id (NULL=기간 미지정)';
+UPDATE `tb_eval_roles` SET period_id = (SELECT id FROM tb_eval_periods ORDER BY is_current DESC, year DESC LIMIT 1) WHERE period_id IS NULL;
+ALTER TABLE `tb_eval_roles` DROP INDEX `uk_eval_role_user`;
+ALTER TABLE `tb_eval_roles` ADD UNIQUE INDEX `uk_eval_role_user` (`period_id`, `user_id`, `eval_role`);
+ALTER TABLE `tb_eval_roles` ADD INDEX `idx_eval_roles_period` (`period_id`);
+```
+또는: `node utils/evalSchema.js` → 서버 재시작.
 
 적용 후 서버를 재시작하면 `/eval` 메뉴가 사이드바에 표시됩니다.
 

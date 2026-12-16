@@ -21,6 +21,7 @@ router.post('/api/sheets/:id/grade', isAuthenticated, evalController.setGrade);
 router.post('/api/sheets/:id/reopen', isAuthenticated, evalController.reopenSheet);
 router.delete('/api/sheets/:id', isAuthenticated, evalController.deleteSheet);
 router.post('/api/sheets/generate', isAuthenticated, evalController.generateSheets);
+router.post('/api/sheets/generate-single', isAuthenticated, evalController.generateSingleSheet);
 
 // 기간 API
 router.get('/api/periods', isAuthenticated, evalController.listPeriods);

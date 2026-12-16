@@ -306,6 +306,9 @@
                     <div class="card-header">
                         <h3 class="card-title"><i class="fa-solid fa-table-list me-1"></i>전체 평가 현황</h3>
                         <div class="card-tools d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-success btn-sm" id="ev-single-open">
+                                <i class="fas fa-user-plus"></i> 개별 평가서 생성
+                            </button>
                             <a class="btn btn-outline-primary btn-sm" href="/eval/result/<%= 0 %>" style="display:none;"></a>
                             <button type="button" class="btn btn-outline-secondary btn-sm" id="ev-reload">
                                 <i class="fas fa-sync-alt"></i>
@@ -387,9 +390,42 @@
     </div>
 </main>
 
+<% if (currentUser.role === 'admin') { %>
+<!-- 개별 평가서 생성 모달 -->
+<div class="modal fade" id="ev-single-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-user-plus me-1"></i>개별 평가서 생성</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label" style="font-size:.78rem;">대상자 <span class="text-danger">*"></span></label>
+                    <select class="form-select form-select-sm" id="ev-single-user">
+                        <option value="">불러오는 중...</option>
+                    </select>
+                </div>
+                <div class="alert alert-light border mb-0" style="font-size:.76rem;">
+                    <i class="fa-solid fa-circle-info me-1"></i>
+                    선택한 1명에 대해서만 평가서를 생성합니다. 선택한 평가 기간의 평가 기준(역할·유형·항목)으로 생성되며,
+                    이미 평가서가 있으면 새로 만들지 않습니다.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                <button type="button" class="btn btn-success btn-sm" id="ev-single-create">생성</button>
+            </div>
+        </div>
+    </div>
+</div>
+<% } %>
+
 <script>
 (function () {
     'use strict';
+
+    var PERIOD_ID = <%= period ? period.id : 'null' %>;
 
     // 탭 전환
     document.querySelectorAll('.ev-tab').forEach(function (btn) {
@@ -462,6 +498,68 @@
             askDeleteSheet(btn.dataset.id, btn.dataset.name);
         });
     });
+
+    // 관리자: 개별 평가서 생성
+    var singleOpen = document.getElementById('ev-single-open');
+    var singleSel = document.getElementById('ev-single-user');
+    var singleBtn = document.getElementById('ev-single-create');
+    if (singleOpen && singleSel && singleBtn) {
+        singleOpen.addEventListener('click', function () {
+            singleSel.innerHTML = '<option value="">불러오는 중...</option>';
+            new bootstrap.Modal(document.getElementById('ev-single-modal')).show();
+            fetch('/eval/api/users' + (PERIOD_ID ? '?period_id=' + PERIOD_ID : ''), { credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (rows) {
+                    if (!rows || !rows.length) {
+                        singleSel.innerHTML = '<option value="">대상자가 없습니다</option>';
+                        return;
+                    }
+                    singleSel.innerHTML = '<option value="">대상자를 선택하세요</option>' + rows.map(function (u) {
+                        return '<option value="' + u.id + '">' + String(u.name || '').replace(/</g, '&lt;')
+                            + ' (' + String(u.dept_name || '부서없음').replace(/</g, '&lt;') + ')</option>';
+                    }).join('');
+                })
+                .catch(function () { singleSel.innerHTML = '<option value="">대상자를 불러오지 못했습니다</option>'; });
+        });
+
+        singleBtn.addEventListener('click', function () {
+            var uid = singleSel.value;
+            if (!uid) {
+                if (typeof Swal !== 'undefined') Swal.fire({ icon: 'warning', title: '대상자를 선택해 주세요', confirmButtonText: '확인' });
+                return;
+            }
+            if (!PERIOD_ID) {
+                if (typeof Swal !== 'undefined') Swal.fire({ icon: 'warning', title: '평가 기간을 먼저 선택해 주세요', confirmButtonText: '확인' });
+                return;
+            }
+            singleBtn.disabled = true;
+            fetch('/eval/api/sheets/generate-single', {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ period_id: PERIOD_ID, user_id: uid })
+            }).then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                    return b;
+                });
+            }).then(function (b) {
+                var modal = bootstrap.Modal.getInstance(document.getElementById('ev-single-modal'));
+                if (modal) modal.hide();
+                if (typeof Swal !== 'undefined') {
+                    return Swal.fire({ icon: 'success', title: '생성되었습니다', text: b.message || '', confirmButtonText: '확인' })
+                        .then(function () { window.location.reload(); });
+                }
+                alert(b.message || '생성되었습니다');
+                window.location.reload();
+            }).catch(function (e) {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({ icon: 'error', title: '생성 실패', text: e.message || '', confirmButtonText: '확인' });
+                } else {
+                    alert('생성 실패\n' + (e.message || ''));
+                }
+            }).finally(function () { singleBtn.disabled = false; });
+        });
+    }
 
     // 관리 탭으로 바로 열기 (해시)
     if (window.location.hash === '#admin') {

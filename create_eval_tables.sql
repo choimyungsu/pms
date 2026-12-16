@@ -46,17 +46,26 @@ CREATE TABLE IF NOT EXISTS `tb_eval_items` (
         ON UPDATE CASCADE ON DELETE CASCADE
 ) COLLATE='utf8mb4_general_ci' ENGINE=InnoDB;
 
--- 3) 평가 역할 (팀장 / 본부장 / 대표이사) - 권한 관리
+-- 3) 평가 역할 (팀장 / 본부장 / 대표이사) - 권한 관리 (평가 기간(연도)별 분리)
 CREATE TABLE IF NOT EXISTS `tb_eval_roles` (
     `id` INT(11) NOT NULL AUTO_INCREMENT,
+    `period_id` INT(11) NULL DEFAULT NULL COMMENT '평가 기간 id (NULL=기간 미지정)',
     `user_id` INT(11) NOT NULL,
     `eval_role` VARCHAR(20) NOT NULL COLLATE 'utf8mb4_general_ci', -- team_leader | division_head | ceo
     `department_id` INT(11) NULL DEFAULT NULL,
     `created_at` TIMESTAMP NULL DEFAULT current_timestamp(),
     PRIMARY KEY (`id`) USING BTREE,
-    UNIQUE INDEX `uk_eval_role_user` (`user_id`, `eval_role`) USING BTREE,
-    INDEX `idx_eval_roles_dept` (`department_id`) USING BTREE
+    UNIQUE INDEX `uk_eval_role_user` (`period_id`, `user_id`, `eval_role`) USING BTREE,
+    INDEX `idx_eval_roles_dept` (`department_id`) USING BTREE,
+    INDEX `idx_eval_roles_period` (`period_id`) USING BTREE
 ) COLLATE='utf8mb4_general_ci' ENGINE=InnoDB;
+
+-- 3-1) 기존 DB 적용분 (수동 DDL)
+-- ALTER TABLE `tb_eval_roles` ADD COLUMN `period_id` INT(11) NULL DEFAULT NULL COMMENT '평가 기간 id (NULL=기간 미지정)';
+-- UPDATE `tb_eval_roles` SET period_id = (SELECT id FROM tb_eval_periods ORDER BY is_current DESC, year DESC LIMIT 1) WHERE period_id IS NULL;
+-- ALTER TABLE `tb_eval_roles` DROP INDEX `uk_eval_role_user`;
+-- ALTER TABLE `tb_eval_roles` ADD UNIQUE INDEX `uk_eval_role_user` (`period_id`, `user_id`, `eval_role`);
+-- ALTER TABLE `tb_eval_roles` ADD INDEX `idx_eval_roles_period` (`period_id`);
 
 -- 4) 평가서 (기간 + 대상자)
 CREATE TABLE IF NOT EXISTS `tb_eval_sheets` (

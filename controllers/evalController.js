@@ -47,15 +47,24 @@ function toBool(v) {
     return Number(v) === 1 || v === true;
 }
 
-// 세션 사용자 → 평가 역할 집합
-async function getActor(userId) {
-    const [rows] = await db.query(
-        'SELECT eval_role, department_id FROM tb_eval_roles WHERE user_id = ?',
-        [userId]
-    );
+// 평가 기간(연도)별 평가 역할(팀장/본부장/대표) 조회
+//  - periodId 가 주어지면 해당 기간에 등록된 역할만 사용한다 (25년/26년 평가자 분리)
+//  - periodId 가 없으면 기간 무관(하위 호환)
+async function getActor(userId, periodId) {
+    const usePeriod = periodId !== null && periodId !== undefined && periodId !== '' && Number(periodId) > 0;
+    const [rows] = usePeriod
+        ? await db.query(
+            'SELECT eval_role, department_id, period_id FROM tb_eval_roles WHERE user_id = ? AND period_id = ?',
+            [userId, periodId]
+        )
+        : await db.query(
+            'SELECT eval_role, department_id, period_id FROM tb_eval_roles WHERE user_id = ?',
+            [userId]
+        );
     const roles = rows.map((r) => r.eval_role);
     return {
         userId,
+        periodId: usePeriod ? Number(periodId) : null,
         roles,
         isTeamLeader: roles.includes('team_leader'),
         isDivisionHead: roles.includes('division_head'),
@@ -309,8 +318,9 @@ function nextStage(sheet, chain, justDone) {
 exports.getEvalPage = async (req, res) => {
     const user = req.session.user;
     try {
-        const actor = await getActor(user.id);
         const period = await loadPeriod(req.query.period_id);
+        // 평가 역할은 기간(연도)별로 분리되어 있다
+        const actor = await getActor(user.id, period ? period.id : null);
 
         const [periods] = await db.query('SELECT * FROM tb_eval_periods ORDER BY year DESC');
 
@@ -517,7 +527,7 @@ exports.getResultPage = async (req, res) => {
             return res.redirect('/eval');
         }
 
-        const actor = await getActor(user.id);
+        const actor = await getActor(user.id, sheet.period_id);
         const chain = splitStages(sheet.stages);
         const done = splitStages(sheet.submitted_stages);
         const isAdmin = user.role === 'admin';
@@ -1519,14 +1529,19 @@ exports.listDepartments = async (req, res) => {
 /* ------------------------------------------------------------
  * 관리자 API - 평가 역할
  * ---------------------------------------------------------- */
+// 평가 역할은 기간(연도)별로 분리된다. period_id 가 없으면 전체 기간 반환(하위 호환)
 exports.listRoles = async (req, res) => {
     try {
+        const periodId = req.query.period_id;
+        const hasPeriod = periodId !== undefined && periodId !== null && periodId !== '' && Number(periodId) > 0;
         const [rows] = await db.query(
             `SELECT r.*, u.name, u.email, d.text AS dept_name
                FROM tb_eval_roles r
                JOIN tb_user u ON u.id = r.user_id
                LEFT JOIN tb_dept d ON d.id = r.department_id
-              ORDER BY FIELD(r.eval_role, 'ceo', 'division_head', 'team_leader'), u.name`
+              ${hasPeriod ? 'WHERE r.period_id = ?' : ''}
+              ORDER BY FIELD(r.eval_role, 'ceo', 'division_head', 'team_leader'), u.name`,
+            hasPeriod ? [periodId] : []
         );
         res.json(rows);
     } catch (err) {
@@ -1536,17 +1551,27 @@ exports.listRoles = async (req, res) => {
 
 exports.createRole = async (req, res) => {
     try {
-        const { user_id, eval_role, department_id } = req.body || {};
+        const { user_id, eval_role, department_id, period_id } = req.body || {};
         if (!user_id) return res.status(400).json({ message: '대상 사용자를 선택해 주세요.' });
         if (!['team_leader', 'division_head', 'ceo'].includes(eval_role)) {
             return res.status(400).json({ message: '평가 역할이 올바르지 않습니다.' });
         }
 
+        // 역할은 기간별로 분리 저장한다 (없으면 현재 기간)
+        let pid = Number(period_id) || null;
+        if (!pid) {
+            const [p] = await db.query(
+                'SELECT id FROM tb_eval_periods ORDER BY is_current DESC, year DESC LIMIT 1'
+            );
+            pid = p.length ? p[0].id : null;
+        }
+        if (!pid) return res.status(400).json({ message: '평가 기간을 먼저 생성해 주세요.' });
+
         await db.query(
-            `INSERT INTO tb_eval_roles (user_id, eval_role, department_id)
-             VALUES (?, ?, ?)
+            `INSERT INTO tb_eval_roles (period_id, user_id, eval_role, department_id)
+             VALUES (?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE department_id = VALUES(department_id)`,
-            [user_id, eval_role, department_id || null]
+            [pid, user_id, eval_role, department_id || null]
         );
         res.status(201).json({ message: '평가 역할이 지정되었습니다.' });
     } catch (err) {
@@ -1568,8 +1593,11 @@ exports.deleteRole = async (req, res) => {
 /* ------------------------------------------------------------
  * 사용자/부서 목록 (관리자 UI용)
  * ---------------------------------------------------------- */
+// period_id 가 주어지면 해당 기간의 평가 역할 기준으로 eval_level 계산 (25년/26년 분리)
 exports.listUsers = async (req, res) => {
     try {
+        const periodId = req.query.period_id;
+        const hasPeriod = periodId !== undefined && periodId !== null && periodId !== '' && Number(periodId) > 0;
         const [rows] = await db.query(
             `SELECT u.id, u.name, u.email, u.role, u.department_id, d.text AS dept_name,
                     COALESCE((
@@ -1579,12 +1607,13 @@ exports.listUsers = async (req, res) => {
                                      WHEN 'team_leader' THEN 2
                                      ELSE 1 END)
                           FROM tb_eval_roles r
-                         WHERE r.user_id = u.id
+                         WHERE r.user_id = u.id ${hasPeriod ? 'AND r.period_id = ?' : ''}
                     ), 1) AS eval_level
                FROM tb_user u
                LEFT JOIN tb_dept d ON d.id = u.department_id
               WHERE u.is_resigned = 0
-              ORDER BY d.text, u.name`
+              ORDER BY d.text, u.name`,
+            hasPeriod ? [periodId] : []
         );
         res.json(rows);
     } catch (err) {
@@ -1658,8 +1687,93 @@ exports.createDefaultItems = async (req, res) => {
 };
 
 /* ------------------------------------------------------------
- * 관리자: 평가서 일괄 생성
+ * 관리자: 평가서 생성 (일괄 / 개별)
+ *   - 평가 역할(팀장/본부장/대표)과 평가 레벨은 '기간(연도)별' 로 분리된다.
+ *   - 기간별 역할이 하나도 없으면 기간 무관(레거시 전역 역할)으로 폴백한다.
  * ---------------------------------------------------------- */
+
+// 기간별 평가 역할 기준 정보 로드
+async function loadRoleContext(periodId) {
+    // 해당 기간의 역할 (period_id 기준)
+    let [roles] = await db.query(
+        `SELECT r.eval_role, r.user_id, r.department_id, u.name, u.department_id AS user_dept
+           FROM tb_eval_roles r JOIN tb_user u ON u.id = r.user_id
+          WHERE r.period_id = ?`,
+        [periodId]
+    );
+    let scoped = roles.length > 0;
+    if (!scoped) {
+        // 기간별 역할이 없으면 기존(전역) 역할로 폴백
+        [roles] = await db.query(
+            `SELECT r.eval_role, r.user_id, r.department_id, u.name, u.department_id AS user_dept
+               FROM tb_eval_roles r JOIN tb_user u ON u.id = r.user_id`
+        );
+    }
+
+    const ceo = roles.find((r) => r.eval_role === 'ceo');
+
+    // 부서별 팀장/본부장 (department_id 우선, 없으면 전사 1명)
+    const leaderByDept = {};
+    const divisionByDept = {};
+    let divisionAny = null;
+    roles.forEach((r) => {
+        const dept = r.department_id || r.user_dept;
+        if (r.eval_role === 'team_leader' && dept) leaderByDept[dept] = r.user_id;
+        if (r.eval_role === 'division_head') {
+            if (dept) divisionByDept[dept] = r.user_id;
+            divisionAny = divisionAny || r.user_id;
+        }
+    });
+
+    const levelOf = (uid) => {
+        if (roles.some((r) => r.user_id === uid && r.eval_role === 'ceo')) return 4;
+        if (roles.some((r) => r.user_id === uid && r.eval_role === 'division_head')) return 3;
+        if (roles.some((r) => r.user_id === uid && r.eval_role === 'team_leader')) return 2;
+        return 1;
+    };
+    const isCeo = (uid) => roles.some((r) => r.user_id === uid && r.eval_role === 'ceo');
+
+    return { roles, ceo, leaderByDept, divisionByDept, divisionAny, levelOf, isCeo, scoped };
+}
+
+// 대상자 1명에 대한 평가서 생성 (이미 있으면 null)
+async function createSheetForUser(periodId, u, ctx) {
+    const level = ctx.levelOf(u.id);
+    const leaderId = level === 1 ? (ctx.leaderByDept[u.department_id] || null) : null;
+    const divisionId = level <= 2 ? (ctx.divisionByDept[u.department_id] || ctx.divisionAny || null) : null;
+    const ceoId = level <= 3 ? (ctx.ceo ? ctx.ceo.user_id : null) : null;
+
+    // 자기 자신은 평가자가 될 수 없음
+    const selfFix = (v) => (v === u.id ? null : v);
+
+    const sheet = {
+        evaluatee_id: u.id,
+        leader_id: selfFix(leaderId),
+        division_id: selfFix(divisionId),
+        ceo_id: selfFix(ceoId)
+    };
+    const chain = buildChain(level, sheet);
+
+    let deptName = null;
+    if (u.department_id) {
+        const [d] = await db.query('SELECT text FROM tb_dept WHERE id = ?', [u.department_id]);
+        deptName = d.length ? d[0].text : null;
+    }
+
+    const [r] = await db.query(
+        `INSERT INTO tb_eval_sheets
+            (period_id, evaluatee_id, department_id, eval_level, evaluatee_name, dept_name,
+             leader_id, division_id, ceo_id, stages, submitted_stages, current_stage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
+        [
+            periodId, u.id, u.department_id || null, level, u.name, deptName,
+            sheet.leader_id, sheet.division_id, sheet.ceo_id,
+            chain.join(','), chain[0] || 'self'
+        ]
+    );
+    return r.insertId;
+}
+
 exports.generateSheets = async (req, res) => {
     const user = req.session.user;
     try {
@@ -1671,50 +1785,19 @@ exports.generateSheets = async (req, res) => {
         const period = await loadPeriod(period_id);
         if (!period) return res.status(404).json({ message: '기간을 찾을 수 없습니다.' });
 
-        // 평가 역할 목록
-        const [roles] = await db.query(
-            `SELECT r.eval_role, r.user_id, r.department_id, u.name, u.department_id AS user_dept
-               FROM tb_eval_roles r JOIN tb_user u ON u.id = r.user_id`
-        );
-
-        const ceo = roles.find((r) => r.eval_role === 'ceo');
-
-        // 부서별 팀장/본부장 (department_id 우선, 없으면 전사 1명)
-        const leaderByDept = {};
-        const divisionByDept = {};
-        let divisionAny = null;
-        roles.forEach((r) => {
-            const dept = r.department_id || r.user_dept;
-            if (r.eval_role === 'team_leader' && dept) leaderByDept[dept] = r.user_id;
-            if (r.eval_role === 'division_head') {
-                if (dept) divisionByDept[dept] = r.user_id;
-                divisionAny = divisionAny || r.user_id;
-            }
-        });
+        const ctx = await loadRoleContext(period_id);
 
         const [users] = await db.query(
             'SELECT id, name, role, department_id FROM tb_user WHERE is_resigned = 0 ORDER BY name'
         );
-
-        const levelOf = (uid) => {
-            if (roles.some((r) => r.user_id === uid && r.eval_role === 'ceo')) return 4;
-            if (roles.some((r) => r.user_id === uid && r.eval_role === 'division_head')) return 3;
-            if (roles.some((r) => r.user_id === uid && r.eval_role === 'team_leader')) return 2;
-            return 1;
-        };
 
         let created = 0;
         let skipped = 0;
         let excluded = 0;
 
         for (const u of users) {
-            // 평가 대상 제외 조건은 '대표이사' 뿐이다.
-            //  - 퇴사자(is_resigned=1)는 위 조회에서 이미 제외됨
-            //  - 시스템 관리자(role='admin') 등 나머지 재직자는 모두 평가서를 생성한다
-            const isCeo = roles.some((r) => r.user_id === u.id && r.eval_role === 'ceo');
-            if (isCeo) { excluded += 1; continue; }
-
-            const level = levelOf(u.id);
+            // 평가 대상 제외 조건은 '대표이사' 뿐이다 (퇴사자는 조회에서 제외됨)
+            if (ctx.isCeo(u.id)) { excluded += 1; continue; }
 
             const [existing] = await db.query(
                 'SELECT id FROM tb_eval_sheets WHERE period_id = ? AND evaluatee_id = ?',
@@ -1722,43 +1805,7 @@ exports.generateSheets = async (req, res) => {
             );
             if (existing.length) { skipped += 1; continue; }
 
-            // 평가자 배정 (레벨이 높을수록 상위 평가자가 줄어든다)
-            //  level 1(팀원)   : 팀장 + 본부장 + 대표
-            //  level 2(팀장)   : 본부장 + 대표
-            //  level 3(본부장) : 대표
-            //  level 4(대표)   : 없음(자체평가로 확정)
-            const leaderId = level === 1 ? (leaderByDept[u.department_id] || null) : null;
-            const divisionId = level <= 2 ? (divisionByDept[u.department_id] || divisionAny || null) : null;
-            const ceoId = level <= 3 ? (ceo ? ceo.user_id : null) : null;
-
-            // 자기 자신은 평가자가 될 수 없음
-            const selfFix = (v) => (v === u.id ? null : v);
-
-            const sheet = {
-                evaluatee_id: u.id,
-                leader_id: selfFix(leaderId),
-                division_id: selfFix(divisionId),
-                ceo_id: selfFix(ceoId)
-            };
-            const chain = buildChain(level, sheet);
-
-            let deptName = null;
-            if (u.department_id) {
-                const [d] = await db.query('SELECT text FROM tb_dept WHERE id = ?', [u.department_id]);
-                deptName = d.length ? d[0].text : null;
-            }
-
-            await db.query(
-                `INSERT INTO tb_eval_sheets
-                    (period_id, evaluatee_id, department_id, eval_level, evaluatee_name, dept_name,
-                     leader_id, division_id, ceo_id, stages, submitted_stages, current_stage)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
-                [
-                    period_id, u.id, u.department_id || null, level, u.name, deptName,
-                    sheet.leader_id, sheet.division_id, sheet.ceo_id,
-                    chain.join(','), chain[0] || 'self'
-                ]
-            );
+            await createSheetForUser(period_id, u, ctx);
             created += 1;
         }
 
@@ -1773,6 +1820,59 @@ exports.generateSheets = async (req, res) => {
         });
     } catch (err) {
         console.error('[eval] 평가서 생성 오류:', err.code || err.message);
+        res.status(500).json({ message: '평가서 생성 중 오류가 발생했습니다.' });
+    }
+};
+
+// 관리자: 개별 평가서 생성 — { period_id, user_id }
+exports.generateSingleSheet = async (req, res) => {
+    const user = req.session.user;
+    try {
+        if (user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+
+        const { period_id, user_id } = req.body || {};
+        if (!period_id) return res.status(400).json({ message: '평가 기간을 선택해 주세요.' });
+        const targetId = Number(user_id);
+        if (!targetId) return res.status(400).json({ message: '평가 대상을 선택해 주세요.' });
+
+        const period = await loadPeriod(period_id);
+        if (!period) return res.status(404).json({ message: '기간을 찾을 수 없습니다.' });
+
+        const [users] = await db.query(
+            'SELECT id, name, role, department_id FROM tb_user WHERE id = ? AND is_resigned = 0',
+            [targetId]
+        );
+        if (!users.length) {
+            return res.status(404).json({ message: '대상자를 찾을 수 없거나 퇴사자입니다.' });
+        }
+        const target = users[0];
+
+        const ctx = await loadRoleContext(period_id);
+        if (ctx.isCeo(target.id)) {
+            return res.status(400).json({ message: '대표이사는 평가 대상에서 제외됩니다.' });
+        }
+
+        const [existing] = await db.query(
+            'SELECT id FROM tb_eval_sheets WHERE period_id = ? AND evaluatee_id = ?',
+            [period_id, target.id]
+        );
+        if (existing.length) {
+            return res.status(409).json({
+                message: `${target.name} 평가서가 이미 있습니다. (id: ${existing[0].id})`,
+                sheetId: existing[0].id
+            });
+        }
+
+        const sheetId = await createSheetForUser(period_id, target, ctx);
+        await ensureGrades(period_id);
+
+        res.status(201).json({
+            message: `${target.name} 평가서를 생성했습니다.`,
+            sheetId,
+            userId: target.id
+        });
+    } catch (err) {
+        console.error('[eval] 개별 평가서 생성 오류:', err.code || err.message);
         res.status(500).json({ message: '평가서 생성 중 오류가 발생했습니다.' });
     }
 };

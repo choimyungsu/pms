@@ -17,6 +17,7 @@ const pool = require('../config/db');
 const ITEMS_TABLE = 'tb_eval_items';
 const GROUPS_TABLE = 'tb_eval_item_groups';
 const MAPS_TABLE = 'tb_eval_group_maps';
+const ROLES_TABLE = 'tb_eval_roles';
 
 async function tableExists(table) {
     const [rows] = await pool.query(
@@ -44,6 +45,18 @@ async function getIndexes(table) {
         [table]
     );
     return new Set(rows.map((r) => r.INDEX_NAME.toLowerCase()));
+}
+
+// 특정 인덱스의 컬럼 목록 (인덱스 순서대로)
+async function getIndexColumns(table, indexName) {
+    const [rows] = await pool.query(
+        `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.STATISTICS
+          WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = LOWER(?)
+            AND LOWER(INDEX_NAME) = LOWER(?)
+          ORDER BY SEQ_IN_INDEX`,
+        [table, indexName]
+    );
+    return rows.map((r) => r.COLUMN_NAME.toLowerCase());
 }
 
 async function ensureEvalSchema() {
@@ -128,6 +141,70 @@ async function ensureEvalSchema() {
                 console.log(`[evalSchema] 인덱스 추가: ${ITEMS_TABLE}.idx_eval_items_group`);
             } catch (err) {
                 console.warn('[evalSchema] 인덱스 추가 실패:', err.message);
+            }
+        }
+
+        // 5) 평가 역할(팀장/본부장/대표) → 기간별 분리
+        //    기존에는 전역(user_id + eval_role) 이라 25년/26년 평가자가 같아졌다.
+        //    period_id 를 추가하고 유니크 키를 (period_id, user_id, eval_role) 로 변경한다.
+        if (await tableExists(ROLES_TABLE)) {
+            const roleCols = await getColumns(ROLES_TABLE);
+            if (!roleCols.has('period_id')) {
+                await pool.query(
+                    `ALTER TABLE \`${ROLES_TABLE}\`
+                        ADD COLUMN \`period_id\` INT(11) NULL DEFAULT NULL COMMENT '평가 기간 id (NULL=기간 미지정)'`
+                );
+                roleCols.add('period_id');
+                result.addedColumns.push(`${ROLES_TABLE}.period_id`);
+                console.log(`[evalSchema] 컬럼 추가: ${ROLES_TABLE}.period_id`);
+
+                // 기존 역할은 '현재 기간'으로 백필 (기간이 없으면 NULL 유지)
+                try {
+                    const [p] = await pool.query(
+                        'SELECT id FROM tb_eval_periods ORDER BY is_current DESC, year DESC LIMIT 1'
+                    );
+                    if (p.length) {
+                        const [r] = await pool.query(
+                            `UPDATE \`${ROLES_TABLE}\` SET period_id = ? WHERE period_id IS NULL`,
+                            [p[0].id]
+                        );
+                        console.log(`[evalSchema] 기존 평가 역할 ${r.affectedRows || 0}건을 기간 ${p[0].id} 로 이관`);
+                    }
+                } catch (err) {
+                    console.warn('[evalSchema] 평가 역할 기간 백필 실패:', err.message);
+                }
+            }
+
+            // 유니크 키 변경: (user_id, eval_role) → (period_id, user_id, eval_role)
+            const roleIdxCols = await getIndexColumns(ROLES_TABLE, 'uk_eval_role_user');
+            const scoped = roleIdxCols.length === 3 && roleIdxCols.includes('period_id');
+            if (!scoped) {
+                try {
+                    if (roleIdxCols.length) {
+                        await pool.query(`ALTER TABLE \`${ROLES_TABLE}\` DROP INDEX \`uk_eval_role_user\``);
+                    }
+                    await pool.query(
+                        `ALTER TABLE \`${ROLES_TABLE}\`
+                            ADD UNIQUE INDEX \`uk_eval_role_user\` (\`period_id\`, \`user_id\`, \`eval_role\`)`
+                    );
+                    result.addedIndexes.push('uk_eval_role_user');
+                    console.log(`[evalSchema] 유니크 인덱스 변경: ${ROLES_TABLE}.uk_eval_role_user (period_id, user_id, eval_role)`);
+                } catch (err) {
+                    console.warn('[evalSchema] 평가 역할 유니크 인덱스 변경 실패:', err.message);
+                }
+            }
+
+            const roleIdxs = await getIndexes(ROLES_TABLE);
+            if (!roleIdxs.has('idx_eval_roles_period')) {
+                try {
+                    await pool.query(
+                        `ALTER TABLE \`${ROLES_TABLE}\` ADD INDEX \`idx_eval_roles_period\` (\`period_id\`)`
+                    );
+                    result.addedIndexes.push('idx_eval_roles_period');
+                    console.log(`[evalSchema] 인덱스 추가: ${ROLES_TABLE}.idx_eval_roles_period`);
+                } catch (err) {
+                    console.warn('[evalSchema] 인덱스 추가 실패:', err.message);
+                }
             }
         }
 
