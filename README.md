@@ -40,7 +40,8 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | 본부장 | `division_head` | 팀장까지 |
 | 대표이사 | `ceo` | 전 직원 |
 
-`tb_user.role='admin'` 이면서 평가 역할이 없는 계정은 평가대상에서 자동 제외됩니다.
+평가서는 **퇴사자(`is_resigned=1`)와 대표이사(`eval_role='ceo'`)를 제외한 전 직원**에 대해 생성됩니다.
+부서(예: 기술본부)나 시스템 관리자(`role='admin'`) 여부로 제외되지 않습니다.
 
 ### 단계 체인 (`tb_eval_sheets.stages`)
 

@@ -1680,9 +1680,11 @@ exports.generateSheets = async (req, res) => {
         let excluded = 0;
 
         for (const u of users) {
-            // 시스템 관리자 계정(role='admin')은 평가 역할이 없으면 평가 대상에서 제외
-            const hasAnyRole = roles.some((r) => r.user_id === u.id);
-            if (u.role === 'admin' && !hasAnyRole) { excluded += 1; continue; }
+            // 평가 대상 제외 조건은 '대표이사' 뿐이다.
+            //  - 퇴사자(is_resigned=1)는 위 조회에서 이미 제외됨
+            //  - 시스템 관리자(role='admin') 등 나머지 재직자는 모두 평가서를 생성한다
+            const isCeo = roles.some((r) => r.user_id === u.id && r.eval_role === 'ceo');
+            if (isCeo) { excluded += 1; continue; }
 
             const level = levelOf(u.id);
 
@@ -1735,9 +1737,11 @@ exports.generateSheets = async (req, res) => {
         await ensureGrades(period_id);
 
         res.json({
-            message: `평가서 ${created}건 생성, ${skipped}건 기존 유지`,
+            message: `평가서 ${created}건 생성, ${skipped}건 기존 유지`
+                + (excluded ? ` (대표이사 ${excluded}명 제외)` : ''),
             created,
-            skipped
+            skipped,
+            excluded
         });
     } catch (err) {
         console.error('[eval] 평가서 생성 오류:', err.code || err.message);
