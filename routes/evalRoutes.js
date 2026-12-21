@@ -23,6 +23,11 @@ router.delete('/api/sheets/:id', isAuthenticated, evalController.deleteSheet);
 router.post('/api/sheets/generate', isAuthenticated, evalController.generateSheets);
 router.post('/api/sheets/generate-single', isAuthenticated, evalController.generateSingleSheet);
 
+// 관리자: 평가서 결재선(평가자/진행단계) 조회 · 수정 · 조직도 기준 재계산
+router.get('/api/sheets/:id/chain', isAuthenticated, evalController.getSheetChain);
+router.put('/api/sheets/:id/chain', isAuthenticated, evalController.updateSheetChain);
+router.post('/api/sheets/reapply-org', isAuthenticated, evalController.reapplyOrgChains);
+
 // 기간 API
 router.get('/api/periods', isAuthenticated, evalController.listPeriods);
 router.post('/api/periods', isAuthenticated, evalController.createPeriod);

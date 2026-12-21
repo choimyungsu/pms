@@ -2,11 +2,18 @@
     /* 단계 진행 표시 파셜
        - sheet.chain / sheet.done / sheet.nextStage / sheet.myStage 사용
        - stageMeta: evalController.STAGE_META
+       - sheet.leader_name / division_name_user / ceo_name_user 가 있으면 칩 툴팁에 평가자 이름 표시
     */
     var _chain = sheet.chain || String(sheet.stages || '').split(',').filter(Boolean);
     var _done = sheet.done || String(sheet.submitted_stages || '').split(',').filter(Boolean);
     var _next = sheet.nextStage || _chain.filter(function (s) { return _done.indexOf(s) === -1; })[0] || null;
     var _my = sheet.myStage || null;
+    var _owner = {
+        self: sheet.evaluatee_display_name || sheet.evaluatee_name || '',
+        leader: sheet.leader_name || '',
+        division: sheet.division_name_user || sheet.division_name || '',
+        ceo: sheet.ceo_name_user || sheet.ceo_name || ''
+    };
 %>
 <span class="ev-steps">
     <% _chain.forEach(function (st) { %>
@@ -16,8 +23,10 @@
             if (_done.indexOf(st) !== -1) cls += ' done';
             else if (_next === st) cls += ' now';
             if (_my === st) cls += ' mine';
+            var who = _owner[st];
+            var tip = meta.label + (who ? ' · ' + who : '') + (_done.indexOf(st) !== -1 ? ' (제출완료)' : '');
         %>
-        <span class="<%= cls %>" title="<%= meta.label %>"><%= meta.short %></span>
+        <span class="<%= cls %>" title="<%= tip %>"><%= meta.short %></span>
         <% if (st !== _chain[_chain.length - 1]) { %><i class="fa-solid fa-angle-right" style="font-size:.5rem;color:#c3cad4;"></i><% } %>
     <% }); %>
 </span>

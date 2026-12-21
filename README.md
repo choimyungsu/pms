@@ -123,6 +123,9 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 | `DELETE /eval/api/sheets/:id` | 평가서 삭제 (admin) — 답변도 함께 삭제, 재생성 가능 |
 | `POST /eval/api/sheets/generate` | 평가서 일괄 생성 (admin) — 재직자 전체(퇴사자·대표이사 제외), 기존 평가서는 건너뜀 |
 | `POST /eval/api/sheets/generate-single` | 평가서 개별 생성 (admin) — `{ period_id, user_id }`, 이미 있으면 409 |
+| `GET /eval/api/sheets/:id/chain` | 평가서 결재선 조회 (admin) — 현재 단계/평가자 + 사용자 목록 |
+| `PUT /eval/api/sheets/:id/chain` | 결재선 변경 (admin) — `{ stages: [...], leader_id, division_id, ceo_id }` |
+| `POST /eval/api/sheets/reapply-org` | 조직도(`tb_dept.parent_id`) 기준 결재선 일괄 재계산 (admin) — `{ period_id }`, 제출 전 평가서만 |
 | `GET/POST/PUT/DELETE /eval/api/periods[/:id]` | 평가 기간 CRUD |
 | `GET/POST/PUT/DELETE /eval/api/items[/:id]` | 평가 항목 CRUD |
 | `POST /eval/api/items/defaults` | 예시 항목 일괄 생성 |
@@ -172,6 +175,18 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 - 관리자 UI의 [평가 역할] 카드 우측에 "선택한 기간(연도) 기준" 표기, 역할 지정 모달에는 현재 선택된 연도가 표시되며 역할 지정 시 현재 기간 id 를 함께 전송합니다.
 - 관리자 [전체 현황] 탭 카드 우측의 **개별 평가서 생성** 버튼 → 대상자 1명 선택 모달 → `POST /eval/api/sheets/generate-single`. 기존 일괄 생성(`평가서 일괄 생성` / `기간·항목 관리` 탭)은 유지됩니다.
 - 오류 응답: 이미 평가서 존재 → 409 (`sheetId` 반환), 대표이사 → 400, 퇴사자/미존재 → 404, 비관리자 → 403.
+
+### 조직도 기반 결재선 + 관리자 결재선 조정 (K-10)
+- **자동 배정이 조직도(`tb_dept.parent_id`) 계층을 따릅니다.** 대상자의 부서에서 위로 올라가며 가장 가까운 팀장 → 본부장 → 대표를 찾습니다. 다른 본부의 본부장을 끌어오던 전역 폴백(`divisionAny`)은 제거했습니다.
+  - 예) 사업부서 팀원: 사업부서(또는 그 상위)에 팀장이 있으면 `본인 → 팀장 → 대표`, 없으면 `본인 → 대표`. 기술본부 본부장이 끼어들지 않습니다.
+  - 같은 사람이 두 단계에 걸리면 뒤 단계는 자동 제외(중복 배정 방지), 대상자 본인은 평가자가 될 수 없습니다.
+  - `tb_dept.parent_id` 컬럼이 없는 DB(구버전)에서는 자기 부서 1단계 기준으로만 동작합니다.
+- **관리자 수동 조정** — [전체 현황] 탭의 각 행에 있는 <i class="fa-solid fa-sitemap"></i> 버튼 → 결재선 모달에서 단계 구성(팀장/본부장/대표 체크)과 평가자를 직접 변경 → `PUT /eval/api/sheets/:id/chain`.
+  - 규칙: 평가자가 없는 단계는 결재선에서 자동 제외, 지정된 단계에는 평가자 필수(400), 재직자만 지정 가능, 본인/중복 배정 불가.
+  - **이미 제출된 단계는 제외하거나 평가자를 바꿀 수 없습니다(409).** 결과 화면의 "확정 취소" 후 조정하세요.
+- **조직도 기준 일괄 재계산** — [전체 현황] 카드 우측의 **조직도 기준 결재선 재계산** 버튼(`POST /eval/api/sheets/reapply-org`, `{ period_id }`). 제출된 단계가 없는 평가서만 재계산하며, 진행 중/확정된 평가서는 건드리지 않습니다.
+- 단계 칩(`_steps.ejs`)의 툴팁에 평가자 이름이 표시됩니다(예: `팀장평가 · 김팀장 (제출완료)`).
+- 스키마 변경 없음 — 서버 재시작만으로 반영됩니다.
 
 ### 운영 반영 (필수)
 프로덕션 DB에 아래 DDL을 먼저 적용해야 합니다. (K-6 인원별 매핑·엑셀 기능은 **스키마 변경 없음** — 서버 재시작만으로 반영)

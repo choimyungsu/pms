@@ -87,6 +87,8 @@ async function getActor(userId, periodId) {
 
 // 단계 체인 계산
 //  level 4(대표이사)는 자체평가만 하고 확정한다 (평가할 상위 평가자가 없음)
+//  - 평가자가 배정되지 않은 단계는 체인에서 제외
+//  - 같은 사람이 두 단계에 중복 배정되면 뒤 단계는 제외 (예: 팀장=본부장)
 function buildChain(level, sheet) {
     if (level >= 4) return ['self'];
 
@@ -96,13 +98,34 @@ function buildChain(level, sheet) {
             ? ['self', 'division', 'ceo']
             : ['self', 'leader', 'division', 'ceo'];
 
-    return base.filter((stage) => {
-        if (stage === 'self') return true;
-        if (stage === 'leader') return !!sheet.leader_id;
-        if (stage === 'division') return !!sheet.division_id;
-        if (stage === 'ceo') return !!sheet.ceo_id;
-        return false;
+    const used = new Set([sheet.evaluatee_id]);
+    const out = [];
+    base.forEach((stage) => {
+        if (stage === 'self') { out.push('self'); return; }
+        const owner = stage === 'leader'
+            ? sheet.leader_id
+            : stage === 'division'
+                ? sheet.division_id
+                : sheet.ceo_id;
+        if (!owner) return;
+        if (used.has(owner)) return;
+        used.add(owner);
+        out.push(stage);
     });
+    return out;
+}
+
+// 단계 순서(정규 순서)
+const STAGE_ORDER = ['self', 'leader', 'division', 'ceo'];
+
+// 결재선(단계 배열) 정규화: 유효 단계만, 'self' 포함, 정규 순서, 중복 제거
+function normalizeStages(list) {
+    const arr = Array.isArray(list)
+        ? list
+        : String(list || '').split(',').map((x) => String(x || '').trim()).filter(Boolean);
+    const set = new Set(['self']);
+    arr.forEach((st) => { if (STAGE_META[st] && st !== 'self') set.add(st); });
+    return STAGE_ORDER.filter((st) => set.has(st));
 }
 
 // 특정 단계의 담당자 id
@@ -373,9 +396,15 @@ exports.getEvalPage = async (req, res) => {
             // 관리자: 전체 현황
             if (user.role === 'admin') {
                 const [rows] = await db.query(
-                    `SELECT s.*, u.name AS evaluatee_display_name
+                    `SELECT s.*, u.name AS evaluatee_display_name,
+                            l.name AS leader_name,
+                            dh.name AS division_name_user,
+                            c.name AS ceo_name_user
                        FROM tb_eval_sheets s
                        LEFT JOIN tb_user u ON u.id = s.evaluatee_id
+                       LEFT JOIN tb_user l ON l.id = s.leader_id
+                       LEFT JOIN tb_user dh ON dh.id = s.division_id
+                       LEFT JOIN tb_user c ON c.id = s.ceo_id
                       WHERE s.period_id = ?
                       ORDER BY s.eval_level DESC, u.name`,
                     [period.id]
@@ -810,6 +839,256 @@ exports.deleteSheet = async (req, res) => {
     } catch (err) {
         console.error('[eval] 시트 삭제 오류:', err.code || err.message);
         res.status(500).json({ message: '삭제 중 오류가 발생했습니다.' });
+    }
+};
+
+/* ------------------------------------------------------------
+ * 관리자: 평가서 결재선(평가자/진행단계) 조회 · 수정
+ *   - 조직도(tb_dept.parent_id) 기준 자동 배정이 실제 조직과 다를 때
+ *     관리자가 평가자(팀장/본부장/대표)와 단계 구성을 직접 조정한다.
+ *   - 이미 제출된 단계는 임의로 지우거나 평가자를 바꿀 수 없다
+ *     (먼저 확정 취소/재진행 후 조정 — 답변 귀속이 어긋나는 것을 방지)
+ * ---------------------------------------------------------- */
+
+// 결재선 편집 UI용: 사용자 목록 + 시트의 현재 결재선
+exports.getSheetChain = async (req, res) => {
+    try {
+        if (req.session.user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+
+        const sheet = await loadSheet(req.params.id);
+        if (!sheet) return res.status(404).json({ message: '평가서를 찾을 수 없습니다.' });
+
+        const [users] = await db.query(
+            `SELECT u.id, u.name, u.department_id, d.text AS dept_name
+               FROM tb_user u
+               LEFT JOIN tb_dept d ON d.id = u.department_id
+              WHERE u.is_resigned = 0
+              ORDER BY d.text, u.name`
+        );
+
+        res.json({
+            sheetId: sheet.id,
+            evaluatee: {
+                id: sheet.evaluatee_id,
+                name: sheet.evaluatee_display_name || sheet.evaluatee_name || '',
+                dept_name: sheet.dept_name || '',
+                eval_level: sheet.eval_level
+            },
+            chain: splitStages(sheet.stages),
+            done: splitStages(sheet.submitted_stages),
+            current_stage: sheet.current_stage,
+            status: sheet.status,
+            leader_id: sheet.leader_id || null,
+            division_id: sheet.division_id || null,
+            ceo_id: sheet.ceo_id || null,
+            leader_name: sheet.leader_name || null,
+            division_name: sheet.division_name_user || null,
+            ceo_name: sheet.ceo_name_user || null,
+            users
+        });
+    } catch (err) {
+        console.error('[eval] 결재선 조회 오류:', err.code || err.message);
+        res.status(500).json({ message: '결재선 정보를 불러오지 못했습니다.' });
+    }
+};
+
+// 결재선 저장: { leader_id, division_id, ceo_id, stages: ['self','leader',...] }
+exports.updateSheetChain = async (req, res) => {
+    const user = req.session.user;
+    try {
+        if (user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+
+        const sheet = await loadSheet(req.params.id);
+        if (!sheet) return res.status(404).json({ message: '평가서를 찾을 수 없습니다.' });
+
+        const body = req.body || {};
+        const chain = normalizeStages(body.stages);
+        const done = splitStages(sheet.submitted_stages);
+
+        // 단계별 평가자 id (null 허용)
+        const toId = (v) => {
+            if (v === null || v === undefined || v === '' || Number(v) === 0) return null;
+            const n = Number(v);
+            return Number.isFinite(n) && n > 0 ? n : null;
+        };
+        const owners = {
+            leader: toId(body.leader_id),
+            division: toId(body.division_id),
+            ceo: toId(body.ceo_id)
+        };
+
+        // 1) 단계에는 반드시 담당 평가자가 있어야 한다
+        const missing = chain.filter((st) => st !== 'self' && !owners[st]);
+        if (missing.length) {
+            return res.status(400).json({
+                message: '평가자가 지정되지 않은 단계가 있습니다: '
+                    + missing.map((st) => STAGE_META[st].label).join(', ')
+            });
+        }
+
+        // 2) 평가자는 실존 사용자(재직자)여야 하며, 자기 자신/중복 배정 불가
+        const ids = Object.values(owners).filter(Boolean);
+        if (ids.length) {
+            const [rows] = await db.query(
+                `SELECT id, name FROM tb_user WHERE id IN (${ids.map(() => '?').join(',')}) AND is_resigned = 0`,
+                ids
+            );
+            const found = new Set(rows.map((r) => Number(r.id)));
+            const unknown = ids.filter((id) => !found.has(Number(id)));
+            if (unknown.length) {
+                return res.status(400).json({ message: '평가자로 지정할 수 없는 사용자가 포함되어 있습니다.' });
+            }
+        }
+        if (ids.some((id) => Number(id) === Number(sheet.evaluatee_id))) {
+            return res.status(400).json({ message: '평가 대상자 본인은 평가자가 될 수 없습니다.' });
+        }
+        const dupIds = ids.filter((id, i) => ids.indexOf(id) !== i);
+        if (dupIds.length) {
+            return res.status(400).json({ message: '같은 사람을 여러 단계의 평가자로 지정할 수 없습니다.' });
+        }
+
+        // 3) 이미 제출된 단계는 제외/평가자 변경 불가
+        const removedDone = done.filter((st) => !chain.includes(st));
+        if (removedDone.length) {
+            return res.status(409).json({
+                message: '이미 제출된 단계는 결재선에서 뺄 수 없습니다: '
+                    + removedDone.map((st) => STAGE_META[st].label || st).join(', ')
+                    + ' (확정 취소 후 조정하세요)'
+            });
+        }
+        const changedDone = Object.keys(owners).filter((st) => {
+            if (!done.includes(st)) return false;
+            return Number(stageOwner(sheet, st) || 0) !== Number(owners[st] || 0);
+        });
+        if (changedDone.length) {
+            return res.status(409).json({
+                message: '이미 제출된 단계의 평가자는 변경할 수 없습니다: '
+                    + changedDone.map((st) => STAGE_META[st].label).join(', ')
+                    + ' (확정 취소 후 조정하세요)'
+            });
+        }
+
+        // 4) 다음 단계/상태 재계산
+        const next = chain.find((st) => !done.includes(st)) || null;
+        const sets = ['leader_id = ?', 'division_id = ?', 'ceo_id = ?', 'stages = ?', 'current_stage = ?'];
+        const params = [owners.leader, owners.division, owners.ceo, chain.join(','), next || 'done'];
+
+        if (!next) {
+            // 모든 단계가 완료 → 확정 (마지막 단계 점수 또는 기존 최종값 사용)
+            const grades = await loadGrades(sheet.period_id);
+            let finalScore = null;
+            for (let i = chain.length - 1; i >= 0; i -= 1) {
+                const v = sheet[`${chain[i]}_total`];
+                if (v !== null && v !== undefined) { finalScore = Number(v); break; }
+            }
+            const grade = pickGrade(grades, finalScore);
+            sets.push('status = ?', 'final_total = ?');
+            params.push('finalized', finalScore);
+            if (!sheet.grade_override) {
+                sets.push('final_grade = ?');
+                params.push(grade ? grade.code : null);
+            }
+        } else if (sheet.status === 'finalized') {
+            // 확정 취소 없이 단계가 추가된 경우 → 다시 진행중으로
+            sets.push('status = ?', 'final_total = NULL', 'final_grade = NULL');
+            params.push('in_progress');
+        }
+
+        params.push(sheet.id);
+        await db.query(`UPDATE tb_eval_sheets SET ${sets.join(', ')} WHERE id = ?`, params);
+
+        res.json({
+            message: `${sheet.evaluatee_display_name || sheet.evaluatee_name || '대상자'} 평가서의 결재선이 변경되었습니다.`
+                + ` (${chain.map((st) => STAGE_META[st].short).join(' → ')})`,
+            chain,
+            done,
+            current_stage: next || 'done',
+            status: next ? 'in_progress' : 'finalized',
+            leader_id: owners.leader,
+            division_id: owners.division,
+            ceo_id: owners.ceo
+        });
+    } catch (err) {
+        console.error('[eval] 결재선 저장 오류:', err.code || err.message);
+        res.status(500).json({ message: '결재선 저장 중 오류가 발생했습니다.' });
+    }
+};
+
+// 관리자: 조직도 기준 결재선 일괄 재계산 (진행 전 평가서만)
+//   - body: { period_id, include_started?: true }
+//   - 이미 단계가 제출된 평가서는 답변 귀속을 지키기 위해 건드리지 않는다.
+exports.reapplyOrgChains = async (req, res) => {
+    const user = req.session.user;
+    try {
+        if (user.role !== 'admin') return res.status(403).json({ message: '관리자만 가능합니다.' });
+
+        const { period_id } = req.body || {};
+        if (!period_id) return res.status(400).json({ message: '평가 기간을 선택해 주세요.' });
+
+        const period = await loadPeriod(period_id);
+        if (!period) return res.status(404).json({ message: '기간을 찾을 수 없습니다.' });
+
+        const ctx = await loadRoleContext(period.id);
+
+        const [sheets] = await db.query(
+            `SELECT s.id, s.evaluatee_id, s.leader_id, s.division_id, s.ceo_id, s.stages,
+                    s.submitted_stages, s.current_stage, s.status, s.eval_level, s.department_id,
+                    u.name AS evaluatee_name, u.department_id AS user_dept
+               FROM tb_eval_sheets s
+               JOIN tb_user u ON u.id = s.evaluatee_id
+              WHERE s.period_id = ?`,
+            [period.id]
+        );
+
+        let updated = 0;
+        let skipped = 0;
+        let changed = 0;
+
+        for (const s of sheets) {
+            const started = String(s.submitted_stages || '').trim().length > 0 || s.status === 'finalized';
+            if (started) { skipped += 1; continue; }
+
+            const level = ctx.levelOf(s.evaluatee_id) || s.eval_level;
+            const ev = resolveEvaluators(
+                { id: s.evaluatee_id, department_id: s.user_dept || s.department_id },
+                level,
+                ctx
+            );
+            const newSheet = {
+                evaluatee_id: s.evaluatee_id,
+                leader_id: ev.leader,
+                division_id: ev.division,
+                ceo_id: ev.ceo
+            };
+            const chain = buildChain(level, newSheet);
+
+            const same = Number(s.leader_id || 0) === Number(newSheet.leader_id || 0)
+                && Number(s.division_id || 0) === Number(newSheet.division_id || 0)
+                && Number(s.ceo_id || 0) === Number(newSheet.ceo_id || 0)
+                && String(s.stages || '') === chain.join(',');
+            if (same) { skipped += 1; continue; }
+
+            await db.query(
+                `UPDATE tb_eval_sheets
+                    SET leader_id = ?, division_id = ?, ceo_id = ?, stages = ?,
+                        current_stage = ?, submitted_stages = ''
+                  WHERE id = ?`,
+                [newSheet.leader_id, newSheet.division_id, newSheet.ceo_id, chain.join(','), chain[0] || 'self', s.id]
+            );
+            updated += 1;
+            changed += 1;
+        }
+
+        res.json({
+            message: `조직도 기준으로 결재선 ${updated}건을 다시 계산했습니다.`
+                + (skipped ? ` (진행중이거나 변경 없음 ${skipped}건 유지)` : '')
+                + (skipped ? '' : ''),
+            updated,
+            skipped
+        });
+    } catch (err) {
+        console.error('[eval] 결재선 재계산 오류:', err.code || err.message);
+        res.status(500).json({ message: '결재선 재계산 중 오류가 발생했습니다.' });
     }
 };
 
@@ -1713,6 +1992,69 @@ exports.createDefaultItems = async (req, res) => {
  *   - 기간별 역할이 하나도 없으면 기간 무관(레거시 전역 역할)으로 폴백한다.
  * ---------------------------------------------------------- */
 
+/* ------------------------------------------------------------
+ * 조직도(tb_dept) 계층 정보
+ *   - tb_dept.parent_id 가 있으면 조직 트리로 보고, 자기 부서 → 상위 조직 순으로 계보를 만든다.
+ *   - parent_id 컬럼이 없는 DB(구버전/단순 테이블)에서는 자기 부서 1단계로만 동작한다.
+ * ---------------------------------------------------------- */
+async function loadOrgContext() {
+    let cols = new Set();
+    try {
+        const [c] = await db.query(
+            `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'tb_dept'`
+        );
+        cols = new Set(c.map((x) => String(x.COLUMN_NAME).toLowerCase()));
+    } catch (err) {
+        cols = new Set();
+    }
+
+    let depts = [];
+    if (cols.has('parent_id')) {
+        try {
+            const [rows] = await db.query('SELECT id, text, parent_id FROM tb_dept ORDER BY id');
+            depts = rows;
+        } catch (err) {
+            depts = [];
+        }
+    }
+    if (!depts.length) {
+        try {
+            const [rows] = await db.query('SELECT id, text FROM tb_dept ORDER BY id');
+            depts = rows;
+        } catch (err) {
+            depts = [];
+        }
+    }
+
+    const byId = {};
+    const parentOf = {};
+    depts.forEach((d) => {
+        byId[d.id] = d;
+        parentOf[d.id] = (d.parent_id === undefined || d.parent_id === null || d.parent_id === 0)
+            ? null
+            : Number(d.parent_id);
+    });
+
+    // 자기 부서 → 상위 조직 순 (최대 6단계, 순환 참조 방지)
+    const lineage = (deptId, maxDepth = 6) => {
+        const out = [];
+        let cur = (deptId === null || deptId === undefined || deptId === '') ? null : Number(deptId);
+        const seen = new Set();
+        let guard = 0;
+        while (cur && !seen.has(cur) && guard < maxDepth) {
+            out.push(cur);
+            seen.add(cur);
+            const p = parentOf[cur];
+            cur = p === null || p === undefined ? null : Number(p);
+            guard += 1;
+        }
+        return out;
+    };
+
+    return { depts, byId, parentOf, lineage, hasParent: cols.has('parent_id') };
+}
+
 // 기간별 평가 역할 기준 정보 로드
 async function loadRoleContext(periodId) {
     // 해당 기간의 역할 (period_id 기준)
@@ -1733,19 +2075,27 @@ async function loadRoleContext(periodId) {
         );
     }
 
+    const org = await loadOrgContext();
     const ceo = roles.find((r) => r.eval_role === 'ceo');
 
-    // 부서별 팀장/본부장 (department_id 우선, 없으면 전사 1명)
+    // 역할이 담당하는 부서(스코프)
+    //   - tb_eval_roles.department_id 가 있으면 그 부서
+    //   - 없으면 역할을 맡은 사람의 소속 부서(u.department_id)
+    //   - 같은 부서에 같은 역할이 여러 명이면 department_id 를 명시한 역할을 우선
+    const ordered = roles.slice().sort((a, b) => {
+        const ax = a.department_id ? 0 : 1;
+        const bx = b.department_id ? 0 : 1;
+        if (ax !== bx) return ax - bx;
+        return Number(a.user_id) - Number(b.user_id);
+    });
+
     const leaderByDept = {};
     const divisionByDept = {};
-    let divisionAny = null;
-    roles.forEach((r) => {
-        const dept = r.department_id || r.user_dept;
-        if (r.eval_role === 'team_leader' && dept) leaderByDept[dept] = r.user_id;
-        if (r.eval_role === 'division_head') {
-            if (dept) divisionByDept[dept] = r.user_id;
-            divisionAny = divisionAny || r.user_id;
-        }
+    ordered.forEach((r) => {
+        const dept = r.department_id ? Number(r.department_id) : (r.user_dept ? Number(r.user_dept) : null);
+        if (!dept) return;
+        if (r.eval_role === 'team_leader' && !leaderByDept[dept]) leaderByDept[dept] = r.user_id;
+        if (r.eval_role === 'division_head' && !divisionByDept[dept]) divisionByDept[dept] = r.user_id;
     });
 
     const levelOf = (uid) => {
@@ -1756,15 +2106,44 @@ async function loadRoleContext(periodId) {
     };
     const isCeo = (uid) => roles.some((r) => r.user_id === uid && r.eval_role === 'ceo');
 
-    return { roles, ceo, leaderByDept, divisionByDept, divisionAny, levelOf, isCeo, scoped };
+    return { roles, ceo, leaderByDept, divisionByDept, levelOf, isCeo, scoped, org };
+}
+
+// 조직도 계보에서 가장 가까운 평가자 찾기
+//   - 자기 부서 → 상위 조직(본부 등) 순으로 팀장/본부장을 찾는다.
+//   - 다른 조직(형제 부서/다른 본부)의 본부장은 끌어오지 않는다.
+//     (예: 사업부서 팀원에게 기술본부 본부장이 배정되던 문제 해소)
+function findNearestRole(map, lineage) {
+    if (!map || !lineage) return null;
+    for (let i = 0; i < lineage.length; i += 1) {
+        const hit = map[lineage[i]];
+        if (hit) return hit;
+    }
+    return null;
+}
+
+// 대상자 1명에 대한 평가자(팀장/본부장/대표) 자동 배정
+function resolveEvaluators(u, level, ctx) {
+    const org = ctx.org || { lineage: (d) => (d ? [Number(d)] : []) };
+    const lineage = org.lineage(u && u.department_id ? u.department_id : null);
+    const fix = (v) => (v === null || v === undefined ? null : v);
+    const selfId = u ? u.id : null;
+    const selfFix = (v) => (v === selfId ? null : v);
+
+    return {
+        leader: level === 1 ? fix(selfFix(findNearestRole(ctx.leaderByDept, lineage))) : null,
+        division: level <= 2 ? fix(selfFix(findNearestRole(ctx.divisionByDept, lineage))) : null,
+        ceo: level <= 3 ? fix(selfFix((ctx.ceo ? ctx.ceo.user_id : null) === selfId ? null : (ctx.ceo ? ctx.ceo.user_id : null))) : null
+    };
 }
 
 // 대상자 1명에 대한 평가서 생성 (이미 있으면 null)
 async function createSheetForUser(periodId, u, ctx) {
     const level = ctx.levelOf(u.id);
-    const leaderId = level === 1 ? (ctx.leaderByDept[u.department_id] || null) : null;
-    const divisionId = level <= 2 ? (ctx.divisionByDept[u.department_id] || ctx.divisionAny || null) : null;
-    const ceoId = level <= 3 ? (ctx.ceo ? ctx.ceo.user_id : null) : null;
+    const ev = resolveEvaluators(u, level, ctx);
+    const leaderId = ev.leader;
+    const divisionId = ev.division;
+    const ceoId = ev.ceo;
 
     // 자기 자신은 평가자가 될 수 없음
     const selfFix = (v) => (v === u.id ? null : v);

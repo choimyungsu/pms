@@ -309,6 +309,10 @@
                             <button type="button" class="btn btn-outline-success btn-sm" id="ev-single-open">
                                 <i class="fas fa-user-plus"></i> 개별 평가서 생성
                             </button>
+                            <button type="button" class="btn btn-outline-warning btn-sm" id="ev-reapply-org"
+                                    title="조직도(tb_dept 계층) 기준으로 아직 진행 전인 평가서의 결재선을 다시 계산합니다">
+                                <i class="fas fa-sitemap"></i> 조직도 기준 결재선 재계산
+                            </button>
                             <a class="btn btn-outline-primary btn-sm" href="/eval/result/<%= 0 %>" style="display:none;"></a>
                             <button type="button" class="btn btn-outline-secondary btn-sm" id="ev-reload">
                                 <i class="fas fa-sync-alt"></i>
@@ -361,6 +365,13 @@
                                                 <% if (s.status === 'finalized') { %>
                                                     <a class="btn btn-outline-success btn-sm" href="/eval/result/<%= s.id %>">결과</a>
                                                 <% } %>
+                                                <button type="button"
+                                                        class="btn btn-outline-primary btn-sm ev-chain-open"
+                                                        data-id="<%= s.id %>"
+                                                        data-name="<%= s.evaluatee_display_name || s.evaluatee_name || '' %>"
+                                                        title="결재선(평가자/진행단계) 변경">
+                                                    <i class="fa-solid fa-sitemap"></i>
+                                                </button>
                                                 <button type="button"
                                                         class="btn btn-outline-danger btn-sm ev-sheet-del"
                                                         data-id="<%= s.id %>"
@@ -415,6 +426,57 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
                 <button type="button" class="btn btn-success btn-sm" id="ev-single-create">생성</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 결재선(평가자/진행단계) 변경 모달 -->
+<div class="modal fade" id="ev-chain-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-sitemap me-1"></i>결재선 변경 <small class="text-muted ms-1" id="ev-chain-title" style="font-size:.78rem;"></small></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2" style="font-size:.76rem;color:#6c7783;">
+                    조직도 기준 자동 배정과 실제 조직이 다를 때 관리자가 직접 조정합니다.
+                    단계 순서는 항상 <strong>본인 → 팀장 → 본부장 → 대표</strong> 이며, 평가자를 비운 단계는 결재선에서 빠집니다.
+                </div>
+
+                <!-- 단계 사용 여부 -->
+                <div class="mb-3 p-2 border rounded" style="background:#fbfcfe;">
+                    <div style="font-size:.76rem;font-weight:700;color:#5d6673;margin-bottom:.35rem;">진행 단계 구성</div>
+                    <div class="d-flex flex-wrap gap-3">
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="ev-chain-use-self" checked disabled><label class="form-check-label" for="ev-chain-use-self">본인평가</label></div>
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="ev-chain-use-leader"><label class="form-check-label" for="ev-chain-use-leader">팀장평가</label></div>
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="ev-chain-use-division"><label class="form-check-label" for="ev-chain-use-division">본부장평가</label></div>
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="ev-chain-use-ceo"><label class="form-check-label" for="ev-chain-use-ceo">대표이사평가</label></div>
+                    </div>
+                </div>
+
+                <!-- 평가자 지정 -->
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label" style="font-size:.78rem;">팀장 평가자</label>
+                        <select class="form-select form-select-sm" id="ev-chain-leader"><option value="">(없음)</option></select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" style="font-size:.78rem;">본부장 평가자</label>
+                        <select class="form-select form-select-sm" id="ev-chain-division"><option value="">(없음)</option></select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" style="font-size:.78rem;">대표이사 평가자</label>
+                        <select class="form-select form-select-sm" id="ev-chain-ceo"><option value="">(없음)</option></select>
+                    </div>
+                </div>
+
+                <div class="alert alert-light border mt-3 mb-0" style="font-size:.75rem;" id="ev-chain-note"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button>
+                <button type="button" class="btn btn-primary btn-sm" id="ev-chain-save">저장</button>
             </div>
         </div>
     </div>
@@ -573,6 +635,192 @@
                     alert('생성 실패\n' + (e.message || ''));
                 }
             }).finally(function () { singleBtn.disabled = false; });
+        });
+    }
+
+    // 관리자: 결재선(평가자/진행단계) 변경 모달
+    var chainModalEl = document.getElementById('ev-chain-modal');
+    if (chainModalEl) {
+        var chainState = { sheetId: null, done: [], users: [] };
+
+        var chainUse = {
+            leader: document.getElementById('ev-chain-use-leader'),
+            division: document.getElementById('ev-chain-use-division'),
+            ceo: document.getElementById('ev-chain-use-ceo')
+        };
+        var chainSel = {
+            leader: document.getElementById('ev-chain-leader'),
+            division: document.getElementById('ev-chain-division'),
+            ceo: document.getElementById('ev-chain-ceo')
+        };
+        var chainSaveBtn = document.getElementById('ev-chain-save');
+        var chainNote = document.getElementById('ev-chain-note');
+
+        function escHtml(v) {
+            return String(v === null || v === undefined ? '' : v)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function fillChainUserSelect(sel, users, value) {
+            sel.innerHTML = '<option value="">(없음)</option>' + users.map(function (u) {
+                return '<option value="' + u.id + '">' + escHtml(u.name)
+                    + (u.dept_name ? ' (' + escHtml(u.dept_name) + ')' : '') + '</option>';
+            }).join('');
+            sel.value = value ? String(value) : '';
+        }
+
+        // 체크 상태에 따라 평가자 select 활성/비활성
+        function syncChainEnabled() {
+            ['leader', 'division', 'ceo'].forEach(function (st) {
+                var on = chainUse[st].checked;
+                chainSel[st].disabled = !on;
+                if (!on) chainSel[st].value = '';
+            });
+        }
+        Object.keys(chainUse).forEach(function (st) {
+            chainUse[st].addEventListener('change', syncChainEnabled);
+        });
+
+        function openChainModal(sheetId, name) {
+            chainState.sheetId = sheetId;
+            document.getElementById('ev-chain-title').textContent = name ? ('- ' + name) : '';
+            chainNote.textContent = '불러오는 중...';
+            new bootstrap.Modal(chainModalEl).show();
+
+            fetch('/eval/api/sheets/' + sheetId + '/chain', { credentials: 'same-origin' })
+                .then(function (r) {
+                    return r.json().catch(function () { return {}; }).then(function (b) {
+                        if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                        return b;
+                    });
+                })
+                .then(function (d) {
+                    chainState.done = d.done || [];
+                    chainState.users = d.users || [];
+
+                    fillChainUserSelect(chainSel.leader, chainState.users, d.leader_id);
+                    fillChainUserSelect(chainSel.division, chainState.users, d.division_id);
+                    fillChainUserSelect(chainSel.ceo, chainState.users, d.ceo_id);
+
+                    var ch = d.chain || [];
+                    chainUse.leader.checked = ch.indexOf('leader') !== -1;
+                    chainUse.division.checked = ch.indexOf('division') !== -1;
+                    chainUse.ceo.checked = ch.indexOf('ceo') !== -1;
+
+                    // 이미 제출된 단계는 끄거나 평가자를 바꿀 수 없다
+                    ['leader', 'division', 'ceo'].forEach(function (st) {
+                        var locked = chainState.done.indexOf(st) !== -1;
+                        chainUse[st].disabled = locked;
+                        chainSel[st].disabled = locked || !chainUse[st].checked;
+                    });
+
+                    chainNote.innerHTML = chainState.done.length
+                        ? '<i class="fa-solid fa-lock me-1"></i>이미 제출된 단계는 변경할 수 없습니다: '
+                            + chainState.done.map(function (st) {
+                                return ({ self: '본인', leader: '팀장', division: '본부장', ceo: '대표' })[st] || st;
+                            }).join(', ')
+                            + ' — 변경하려면 결과 화면에서 <strong>확정 취소</strong> 후 조정하세요.'
+                        : '<i class="fa-solid fa-circle-info me-1"></i>아직 제출된 단계가 없어 결재선을 자유롭게 조정할 수 있습니다.';
+                })
+                .catch(function (e) {
+                    chainNote.innerHTML = '<span class="text-danger">' + escHtml(e.message || '결재선 정보를 불러오지 못했습니다.') + '</span>';
+                });
+        }
+
+        document.querySelectorAll('.ev-chain-open').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                openChainModal(btn.dataset.id, btn.dataset.name);
+            });
+        });
+
+        chainSaveBtn.addEventListener('click', function () {
+            if (!chainState.sheetId) return;
+            var stages = ['self'];
+            ['leader', 'division', 'ceo'].forEach(function (st) {
+                if (chainUse[st].checked) stages.push(st);
+            });
+            var body = {
+                stages: stages,
+                leader_id: chainUse.leader.checked ? (chainSel.leader.value || null) : null,
+                division_id: chainUse.division.checked ? (chainSel.division.value || null) : null,
+                ceo_id: chainUse.ceo.checked ? (chainSel.ceo.value || null) : null
+            };
+            chainSaveBtn.disabled = true;
+            fetch('/eval/api/sheets/' + chainState.sheetId + '/chain', {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            }).then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (b) {
+                    if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                    return b;
+                });
+            }).then(function (b) {
+                var m = bootstrap.Modal.getInstance(chainModalEl);
+                if (m) m.hide();
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({ icon: 'success', title: '저장되었습니다', text: b.message || '', confirmButtonText: '확인' })
+                        .then(function () { window.location.reload(); });
+                } else {
+                    alert(b.message || '저장되었습니다');
+                    window.location.reload();
+                }
+            }).catch(function (e) {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({ icon: 'error', title: '저장 실패', text: e.message || '', confirmButtonText: '확인' });
+                } else {
+                    alert('저장 실패\n' + (e.message || ''));
+                }
+            }).finally(function () { chainSaveBtn.disabled = false; });
+        });
+    }
+
+    // 관리자: 조직도 기준 결재선 일괄 재계산
+    var reapplyBtn = document.getElementById('ev-reapply-org');
+    if (reapplyBtn) {
+        reapplyBtn.addEventListener('click', function () {
+            if (!PERIOD_ID) {
+                if (typeof Swal !== 'undefined') Swal.fire({ icon: 'warning', title: '평가 기간을 먼저 선택해 주세요', confirmButtonText: '확인' });
+                return;
+            }
+            var doReapply = function () {
+                fetch('/eval/api/sheets/reapply-org', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ period_id: PERIOD_ID })
+                }).then(function (r) {
+                    return r.json().catch(function () { return {}; }).then(function (b) {
+                        if (!r.ok) throw new Error(b.message || ('요청 실패 (' + r.status + ')'));
+                        return b;
+                    });
+                }).then(function (b) {
+                    if (typeof Swal !== 'undefined') {
+                        return Swal.fire({ icon: 'success', title: '재계산 완료', text: b.message || '', confirmButtonText: '확인' })
+                            .then(function () { window.location.reload(); });
+                    }
+                    alert(b.message || '재계산 완료');
+                    window.location.reload();
+                }).catch(function (e) {
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({ icon: 'error', title: '재계산 실패', text: e.message || '', confirmButtonText: '확인' });
+                    } else {
+                        alert('재계산 실패\n' + (e.message || ''));
+                    }
+                });
+            };
+
+            var text = '아직 제출된 단계가 없는 평가서만 조직도(tb_dept 계층) 기준으로 결재선을 다시 계산합니다. '
+                + '이미 진행 중이거나 확정된 평가서는 건드리지 않습니다. 계속할까요?';
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    icon: 'question', title: '조직도 기준 결재선 재계산',
+                    text: text, showCancelButton: true,
+                    confirmButtonText: '재계산', cancelButtonText: '취소'
+                }).then(function (r) { if (r.isConfirmed) doReapply(); });
+            } else if (confirm(text)) {
+                doReapply();
+            }
         });
     }
 
