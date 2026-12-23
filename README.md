@@ -192,13 +192,16 @@ node app.js          # 또는 pm2 start ecosystem.config.cjs
 - **서술형 답변 공백 정리** — textarea 입력 시 줄 앞 들여쓰기/탭/연속 공백이 DB에 그대로 저장되어 결과·열람 화면이 들쭉날쭉 보이던 문제를 수정했습니다.
   - `utils/evalText.js` 의 `cleanEvalText()` 로 **표시 직전에만** 줄 앞뒤 공백 제거 + 연속 공백 1칸 + 빈 줄 정리를 수행합니다(저장 원문 불변, textarea 재편집 시 원문 유지).
   - 결과 화면(`/eval/result/:id`)의 답변·코멘트, 평가서 열람(`/eval/sheet/:id`)의 읽기 전용/이전 단계 참고 블록에 적용.
-  - `.er-quote`, `.es-readonly` 에 `line-height:1.65`, `word-break:break-word`, `text-align:left` 보강.
+  - `.er-quote` 에 `line-height:1.65`, `word-break:break-word`, `text-align:left` 보강.
+  - **평가서 읽기 전용 영역은 입력창과 동일한 `disabled` textarea 로 표시**합니다(점수는 textarea 밖 `점수:` 행에 표시). `white-space:pre-wrap` 박스 안에 템플릿 줄바꿈/들여쓰기가 렌더링되어 어긋나 보이던 문제를 구조적으로 제거했습니다.
   - 단계 요약 카드는 단계 수가 적어도 균등 폭으로 정렬되도록 flex 기반(`.er-stage-row/.er-stage-cell`)으로 변경(빈 칸 방지).
 - **평가 대상(pending) 목록 정확화** — 평가자 역할만 있고 내 단계가 아닌 인원이 섞여 보이던 문제를 수정했습니다.
   - 내가 담당하는 단계가 실제 `stages` 결재선에 존재하는 평가서만 표시합니다(단계가 빠진 평가서 제외).
   - 조직도 기준 자동 배정 평가서는 **내 조직 계보 범위**의 대상자만 표시합니다(전사 공통 폴백으로 잘못 배정된 타 조직 인원 제외). 대표이사 단계는 전 직원이 범위.
   - 관리자가 결재선 모달에서 수동 조정한 평가서는 `tb_eval_sheets.chain_manual=1` 로 표시되어 조직 범위 판별을 건너뜁니다(수동 조정 유지). `reapply-org` 재계산 시 `chain_manual` 은 0으로 초기화됩니다.
   - 평가 대상 목록에도 팀장/본부장/대표 이름을 조인해 단계 칩 툴팁에 평가자 이름이 표시됩니다.
+  - **지금 내 차례인 건만 '평가 대상'으로 올리고, 이전 단계가 진행 중인 건은 '이전 단계 진행 중' 별도 영역으로 분리**합니다.** 내 단계라도 앞 단계(본인·팀장 등)가 제출 완료돼야 `myStage`(=평가 가능)로 판정합니다. 대기 건에는 `waitingStage` 가 붙고 보기 링크만 제공합니다.
+  - 대기 영역은 건수가 있을 때만 표시되며, 탭 배지/요약 숫자는 '지금 평가 가능한 건'만 셉니다.
   - **스키마 변경 있음**: `tb_eval_sheets.chain_manual TINYINT(1) NOT NULL DEFAULT 0` — 서버 시작 시 `ensureEvalSchema()` 가 자동 추가(또는 `node utils/evalSchema.js` 실행).
 
 ### 운영 반영 (필수)

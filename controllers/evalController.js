@@ -435,17 +435,24 @@ exports.getEvalPage = async (req, res) => {
         }
 
         // 각 시트의 "내가 지금 할 수 있는 단계" 표시
+        //   - myStage: 결재선상 내 단계이고 아직 미제출 + **앞 단계가 모두 제출 완료** → 지금 내 차례
+        //   - waitingStage: 내 단계지만 앞 단계가 아직 진행 중 → 아직 평가할 수 없음 (대기)
         const annotate = (sheet) => {
             const chain = splitStages(sheet.stages);
             const done = splitStages(sheet.submitted_stages);
             const next = chain.find((s) => !done.includes(s)) || null;
-            const myStage = chain.find((st) => stageOwner(sheet, st) === user.id && !done.includes(st)) || null;
+            const myOpen = chain.filter((st) => stageOwner(sheet, st) === user.id && !done.includes(st));
+            const myStage = myOpen.find((st) =>
+                chain.slice(0, chain.indexOf(st)).every((x) => done.includes(x))
+            ) || null;
+            const waitingStage = myStage ? null : (myOpen[0] || null);
             return {
                 ...sheet,
                 chain,
                 done,
                 nextStage: next,
                 myStage,
+                waitingStage,
                 canAct: !!myStage,
                 finalScore: sheet.grade_override
                     ? sheet.final_total
@@ -454,6 +461,11 @@ exports.getEvalPage = async (req, res) => {
         };
 
         const [items] = period ? [await loadItems(period.id)] : [[]];
+
+        // 평가 대상: 지금 내 차례인 건 / 아직 이전 단계가 진행 중인 건(대기)으로 분리
+        const pendingAnnotated = pending.map(annotate);
+        const pendingActionable = pendingAnnotated.filter((s) => s.canAct);
+        const pendingWaiting = pendingAnnotated.filter((s) => !s.canAct && s.waitingStage);
 
         // 탭 상태 (?tab=) — 평가 기간을 바꿔도 보던 탭을 유지한다
         const TAB_KEYS = ['mine', 'pending', 'all', 'admin'];
@@ -473,7 +485,9 @@ exports.getEvalPage = async (req, res) => {
             items,
             activeTab,
             mySheets: mySheets.map(annotate),
-            pending: pending.map(annotate),
+            pending: pendingActionable.concat(pendingWaiting),
+            pendingActionable,
+            pendingWaiting,
             allSheets: allSheets.map(annotate),
             stageMeta: STAGE_META,
             levelLabel: LEVEL_LABEL,

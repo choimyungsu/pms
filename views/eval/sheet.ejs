@@ -39,6 +39,11 @@
         padding: .35rem .55rem; border-radius: .2rem; margin-bottom: .5rem; white-space: pre-wrap;
     }
     .eval-page .es-textarea { font-size: .85rem; line-height: 1.6; }
+    /* 읽기 전용: 입력창(textarea)과 동일한 모양의 비활성 입력창 */
+    .eval-page .es-textarea[disabled], .eval-page .es-textarea[readonly] {
+        background: #f7f9fc; color: #3f4b5b; opacity: 1;
+        border-style: solid; border-color: #dfe6ef; resize: none;
+    }
     .eval-page .es-score-row { display: flex; align-items: center; gap: .5rem; margin-top: .45rem; }
     .eval-page .es-score-row input { max-width: 110px; }
 
@@ -71,6 +76,7 @@
     .eval-page.dark-mode .es-item-name { color: #e8ecf2; }
     .eval-page.dark-mode .es-guide { background: #333; border-left-color: #4b6a8f; color: #9aa5b4; }
     .eval-page.dark-mode .es-readonly { background: #333; border-color: #474747; color: #c8d2de; }
+    .eval-page.dark-mode .es-textarea[disabled], .eval-page.dark-mode .es-textarea[readonly] { background: #333; border-color: #474747; color: #c8d2de; }
     .eval-page.dark-mode .es-summary { background: rgba(44,44,44,.97); border-top-color: #474747; }
     .eval-page.dark-mode .es-total { color: #e8ecf2; }
 </style>
@@ -227,13 +233,9 @@
                                         <span class="text-muted" style="font-size:.72rem;">/ <%= Number(it.max_score) %>점 · 가중치 <%= Number(it.weight) %></span>
                                     </div>
                                 <% } else { %>
-                                    <div class="es-readonly">
-                                        <% if (mine.content && String(mine.content).trim()) { %>
-                                            <%= cleanEvalText(mine.content) %>
-                                        <% } else { %>
-                                            <span class="es-empty-val">작성된 내용이 없습니다.</span>
-                                        <% } %>
-                                    </div>
+                                    <!-- 읽기 전용: 입력창과 동일한 disabled textarea (점수는 밖에 표시) -->
+                                    <textarea class="form-control es-textarea" rows="5" disabled readonly
+                                              aria-label="<%= it.name %> 평가 내용"><%= mine.content ? cleanEvalText(mine.content) : '' %></textarea>
                                     <div class="es-score-row">
                                         <span style="font-size:.76rem;color:#6f7a87;">
                                             점수:
@@ -261,12 +263,13 @@
                                             <div class="text-muted mb-1" style="font-size:.72rem;font-weight:700;">
                                                 <i class="fa-solid fa-quote-left me-1"></i><%= stageMeta[ps].label %> 내용
                                             </div>
-                                            <div class="es-readonly" style="background:#fbfcfe;">
-                                                <%= pa.content ? cleanEvalText(pa.content) : '' %>
-                                                <% if (pa.score !== null && pa.score !== undefined) { %>
-                                                    <span class="badge bg-light text-dark ms-1"><%= Number(pa.score) %>점</span>
-                                                <% } %>
-                                            </div>
+                                            <textarea class="form-control es-textarea" rows="3" disabled readonly
+                                                      aria-label="<%= stageMeta[ps].label %> 내용"><%= pa.content ? cleanEvalText(pa.content) : '' %></textarea>
+                                            <% if (pa.score !== null && pa.score !== undefined) { %>
+                                                <div class="es-score-row" style="margin-top:.3rem;">
+                                                    <span style="font-size:.76rem;color:#6f7a87;">점수: <strong><%= Number(pa.score) %></strong> / <%= Number(it.max_score) %></span>
+                                                </div>
+                                            <% } %>
                                         </div>
                                     <% }); %>
                                 <% } %>

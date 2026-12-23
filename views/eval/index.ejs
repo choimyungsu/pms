@@ -240,6 +240,7 @@
                         <div class="card-tools">
                             <span class="text-muted" style="font-size:.76rem;">
                                 팀장은 팀원을, 본부장은 팀장까지, 대표이사는 전 직원을 평가합니다.
+                                앞 단계가 끝난 대상만 지금 평가할 수 있습니다.
                             </span>
                         </div>
                     </div>
@@ -258,21 +259,17 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <% if (!pending.length) { %>
-                                        <tr><td colspan="7" class="ev-empty">평가할 대상이 없습니다.</td></tr>
+                                    <% if (!pendingActionable.length) { %>
+                                        <tr><td colspan="7" class="ev-empty">지금 평가할 대상이 없습니다.</td></tr>
                                     <% } %>
-                                    <% pending.forEach(function (s) { %>
+                                    <% pendingActionable.forEach(function (s) { %>
                                         <tr>
                                             <td class="ev-name"><%= s.evaluatee_display_name || '-' %></td>
                                             <td><%= s.dept_name || '-' %></td>
                                             <td><%= levelLabel[s.eval_level] || '-' %></td>
                                             <td><%- include('_steps', { sheet: s, stageMeta: stageMeta, userId: currentUser.id, stageOwnerFn: null }) %></td>
                                             <td>
-                                                <% if (s.myStage) { %>
-                                                    <span class="badge bg-warning text-dark"><%= stageMeta[s.myStage].label %></span>
-                                                <% } else { %>
-                                                    <span class="text-muted">-</span>
-                                                <% } %>
+                                                <span class="badge bg-warning text-dark"><%= stageMeta[s.myStage].label %></span>
                                             </td>
                                             <td>
                                                 <% if (s.finalScore !== null && s.finalScore !== undefined) { %>
@@ -280,15 +277,9 @@
                                                 <% } else { %>-<% } %>
                                             </td>
                                             <td class="text-center">
-                                                <% if (s.myStage) { %>
-                                                    <a class="btn btn-warning btn-sm" href="/eval/sheet/<%= s.id %>?stage=<%= s.myStage %>">
-                                                        <i class="fa-solid fa-pen"></i> 평가
-                                                    </a>
-                                                <% } else { %>
-                                                    <a class="btn btn-outline-secondary btn-sm" href="/eval/sheet/<%= s.id %>">
-                                                        <i class="fa-solid fa-eye"></i> 보기
-                                                    </a>
-                                                <% } %>
+                                                <a class="btn btn-warning btn-sm" href="/eval/sheet/<%= s.id %>?stage=<%= s.myStage %>">
+                                                    <i class="fa-solid fa-pen"></i> 평가
+                                                </a>
                                             </td>
                                         </tr>
                                     <% }); %>
@@ -297,6 +288,63 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- 이전 단계 진행 중: 아직 내 차례가 아닌 대상 (별도 영역) -->
+                <% if (pendingWaiting.length) { %>
+                <div class="card card-outline card-secondary ev-card mt-3">
+                    <div class="card-header">
+                        <h3 class="card-title">
+                            <i class="fa-solid fa-hourglass-half me-1"></i>이전 단계 진행 중
+                            <span class="badge bg-secondary ms-1"><%= pendingWaiting.length %></span>
+                        </h3>
+                        <div class="card-tools">
+                            <span class="text-muted" style="font-size:.76rem;">
+                                앞 단계(본인평가·팀장평가 등)가 제출되면 [평가 대상]으로 올라옵니다.
+                            </span>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover ev-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>대상자</th>
+                                        <th>부서</th>
+                                        <th>직책</th>
+                                        <th style="min-width:230px;">진행 단계</th>
+                                        <th>내 단계</th>
+                                        <th>현재 단계</th>
+                                        <th style="width:120px;" class="text-center">관리</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% pendingWaiting.forEach(function (s) { %>
+                                        <tr>
+                                            <td class="ev-name"><%= s.evaluatee_display_name || '-' %></td>
+                                            <td><%= s.dept_name || '-' %></td>
+                                            <td><%= levelLabel[s.eval_level] || '-' %></td>
+                                            <td><%- include('_steps', { sheet: s, stageMeta: stageMeta, userId: currentUser.id, stageOwnerFn: null }) %></td>
+                                            <td>
+                                                <span class="badge bg-light text-dark border"><%= stageMeta[s.waitingStage].label %></span>
+                                            </td>
+                                            <td>
+                                                <% if (s.nextStage) { %>
+                                                    <span class="text-muted" style="font-size:.78rem;"><%= stageMeta[s.nextStage].label %> 대기</span>
+                                                <% } else { %>-<% } %>
+                                            </td>
+                                            <td class="text-center">
+                                                <a class="btn btn-outline-secondary btn-sm" href="/eval/sheet/<%= s.id %>?stage=<%= s.waitingStage %>">
+                                                    <i class="fa-solid fa-eye"></i> 보기
+                                                </a>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <% } %>
             </div>
 
             <% if (currentUser.role === 'admin') { %>
