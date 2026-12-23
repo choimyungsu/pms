@@ -31,8 +31,9 @@
     .eval-page .er-item-name { font-weight: 700; color: #24344d; font-size: .88rem; margin-bottom: .4rem; }
     .eval-page .er-quote {
         background: #f7f9fc; border-left: 3px solid #cfdcec; border-radius: .25rem;
-        padding: .45rem .6rem; font-size: .82rem; color: #3f4b5b; white-space: pre-wrap;
-        margin-bottom: .4rem;
+        padding: .5rem .65rem; font-size: .82rem; color: #3f4b5b; white-space: pre-wrap;
+        margin-bottom: .4rem; line-height: 1.65; word-break: break-word; overflow-wrap: anywhere;
+        text-align: left;
     }
     .eval-page .er-score-tag {
         display: inline-block; font-size: .7rem; font-weight: 700;
@@ -42,6 +43,10 @@
     .eval-page .er-lock {
         text-align: center; padding: 3rem 1rem; color: #8b93a0;
     }
+    /* 단계 요약 카드: 단계 수가 적어도 균등 폭으로 정렬 (col-6 col-lg-3 고정 시 생기는 빈 칸 방지) */
+    .eval-page .er-stage-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .eval-page .er-stage-cell { flex: 1 1 190px; min-width: 160px; }
+    .eval-page .er-stage-cell .er-stage-card { height: 100%; }
 
     .eval-page.dark-mode .er-hero { background: #3a3a3a; border-bottom-color: #474747; }
     .eval-page.dark-mode .er-person { color: #e8ecf2; }
@@ -134,13 +139,13 @@
 
                 <!-- 단계별 점수 -->
                 <div class="card-body">
-                    <div class="row g-2">
+                    <div class="er-stage-row">
                         <% ['self', 'leader', 'division', 'ceo'].forEach(function (st) {
                             if (chain.indexOf(st) === -1) return;
                             var score = sheet[st + '_total'];
                             var isDone = done.indexOf(st) !== -1;
                         %>
-                            <div class="col-6 col-lg-3">
+                            <div class="er-stage-cell">
                                 <div class="er-stage-card">
                                     <div class="er-stage-label">
                                         <%= stageMeta[st].label %>
@@ -221,9 +226,9 @@
                                             <span class="er-score-tag ms-1"><%= Number(a.score) %> / <%= Number(it.max_score) %>점</span>
                                         <% } %>
                                     </div>
-                                    <div class="er-quote"><%= a.content || '(서술 내용 없음)' %></div>
+                                    <div class="er-quote"><%= a.content ? cleanEvalText(a.content) : '(서술 내용 없음)' %></div>
                                     <% if (a.comment) { %>
-                                        <div class="er-sub"><i class="fa-solid fa-comment-dots me-1"></i><%= a.comment %></div>
+                                        <div class="er-sub"><i class="fa-solid fa-comment-dots me-1"></i><%= cleanEvalText(a.comment) %></div>
                                     <% } %>
                                 </div>
                             <% }); %>

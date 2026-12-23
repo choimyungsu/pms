@@ -18,6 +18,7 @@ const ITEMS_TABLE = 'tb_eval_items';
 const GROUPS_TABLE = 'tb_eval_item_groups';
 const MAPS_TABLE = 'tb_eval_group_maps';
 const ROLES_TABLE = 'tb_eval_roles';
+const SHEETS_TABLE = 'tb_eval_sheets';
 
 async function tableExists(table) {
     const [rows] = await pool.query(
@@ -204,6 +205,25 @@ async function ensureEvalSchema() {
                     console.log(`[evalSchema] 인덱스 추가: ${ROLES_TABLE}.idx_eval_roles_period`);
                 } catch (err) {
                     console.warn('[evalSchema] 인덱스 추가 실패:', err.message);
+                }
+            }
+        }
+
+        // 6) 평가서 결재선 수동 조정 여부 (관리자가 결재선을 직접 바꾼 시트 표시)
+        //    평가 대상 목록에서 조직 범위 자동 판별을 건너뛰기 위해 사용한다.
+        if (await tableExists(SHEETS_TABLE)) {
+            const sheetCols = await getColumns(SHEETS_TABLE);
+            if (!sheetCols.has('chain_manual')) {
+                try {
+                    await pool.query(
+                        `ALTER TABLE \`${SHEETS_TABLE}\`
+                            ADD COLUMN \`chain_manual\` TINYINT(1) NOT NULL DEFAULT 0
+                            COMMENT '관리자가 결재선을 수동 조정한 평가서'`
+                    );
+                    result.addedColumns.push(`${SHEETS_TABLE}.chain_manual`);
+                    console.log(`[evalSchema] 컬럼 추가: ${SHEETS_TABLE}.chain_manual`);
+                } catch (err) {
+                    console.warn('[evalSchema] chain_manual 컬럼 추가 실패:', err.message);
                 }
             }
         }

@@ -102,6 +102,10 @@ app.use(
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
+// 인사평가 서술형 답변 표시 보정 (들여쓰기/연속 공백 정리 — 저장 원문은 변경하지 않음)
+const { cleanEvalText } = require('./utils/evalText');
+app.locals.cleanEvalText = cleanEvalText;
+
 // 정적 파일 제공
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));

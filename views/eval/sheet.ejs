@@ -45,7 +45,8 @@
     .eval-page .es-readonly {
         background: #f7f9fc; border: 1px dashed #dfe6ef; border-radius: .35rem;
         padding: .55rem .7rem; font-size: .84rem; white-space: pre-wrap; color: #3f4b5b;
-        min-height: 2.6rem;
+        min-height: 2.6rem; line-height: 1.65; word-break: break-word; overflow-wrap: anywhere;
+        text-align: left;
     }
     .eval-page .es-empty-val { color: #a9b1bc; font-style: italic; }
 
@@ -228,7 +229,7 @@
                                 <% } else { %>
                                     <div class="es-readonly">
                                         <% if (mine.content && String(mine.content).trim()) { %>
-                                            <%= mine.content %>
+                                            <%= cleanEvalText(mine.content) %>
                                         <% } else { %>
                                             <span class="es-empty-val">작성된 내용이 없습니다.</span>
                                         <% } %>
@@ -261,7 +262,7 @@
                                                 <i class="fa-solid fa-quote-left me-1"></i><%= stageMeta[ps].label %> 내용
                                             </div>
                                             <div class="es-readonly" style="background:#fbfcfe;">
-                                                <%= pa.content || '' %>
+                                                <%= pa.content ? cleanEvalText(pa.content) : '' %>
                                                 <% if (pa.score !== null && pa.score !== undefined) { %>
                                                     <span class="badge bg-light text-dark ms-1"><%= Number(pa.score) %>점</span>
                                                 <% } %>

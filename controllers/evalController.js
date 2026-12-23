@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const multer = require('multer');
 const xlsx = require('xlsx');
+const { cleanEvalText } = require('../utils/evalText');
 
 /* ============================================================
  * 인사평가 모듈
@@ -383,14 +384,33 @@ exports.getEvalPage = async (req, res) => {
 
             if (conds.length) {
                 const [rows] = await db.query(
-                    `SELECT s.*, u.name AS evaluatee_display_name
+                    `SELECT s.*, u.name AS evaluatee_display_name,
+                            l.name AS leader_name,
+                            dh.name AS division_name_user,
+                            c.name AS ceo_name_user
                        FROM tb_eval_sheets s
                        LEFT JOIN tb_user u ON u.id = s.evaluatee_id
+                       LEFT JOIN tb_user l ON l.id = s.leader_id
+                       LEFT JOIN tb_user dh ON dh.id = s.division_id
+                       LEFT JOIN tb_user c ON c.id = s.ceo_id
                       WHERE s.period_id = ? AND (${conds.join(' OR ')})
                       ORDER BY s.eval_level DESC, u.name`,
                     params
                 );
-                pending = rows;
+                // 평가 대상 목록 정제
+                //   1) 내가 담당하는 단계가 실제 결재선(stages)에 포함되어 있을 것
+                //      (팀장/본부장 id 만 남아 있고 단계가 빠진 평가서는 제외)
+                //   2) 조직도 기준 자동 배정 평가서는 내 역할 범위(부서 계보) 안의 대상자일 것
+                //      → 예전에 전사 공통 폴백으로 배정된 다른 조직 인원이 섞여 보이던 문제 해결
+                //   3) 관리자가 결재선을 수동 조정한 평가서(chain_manual)는 그대로 유지
+                const roleCtx = await loadRoleContext(period.id);
+                pending = rows.filter((s) => {
+                    const chain = splitStages(s.stages);
+                    const myStages = chain.filter((st) => stageOwner(s, st) === user.id);
+                    if (!myStages.length) return false;
+                    if (Number(s.chain_manual) === 1) return true;
+                    return myStages.some((st) => stageInOrgScope(s, st, user, actor, roleCtx));
+                });
             }
 
             // 관리자: 전체 현황
@@ -970,7 +990,7 @@ exports.updateSheetChain = async (req, res) => {
 
         // 4) 다음 단계/상태 재계산
         const next = chain.find((st) => !done.includes(st)) || null;
-        const sets = ['leader_id = ?', 'division_id = ?', 'ceo_id = ?', 'stages = ?', 'current_stage = ?'];
+        const sets = ['leader_id = ?', 'division_id = ?', 'ceo_id = ?', 'stages = ?', 'current_stage = ?', 'chain_manual = 1'];
         const params = [owners.leader, owners.division, owners.ceo, chain.join(','), next || 'done'];
 
         if (!next) {
@@ -1071,7 +1091,7 @@ exports.reapplyOrgChains = async (req, res) => {
             await db.query(
                 `UPDATE tb_eval_sheets
                     SET leader_id = ?, division_id = ?, ceo_id = ?, stages = ?,
-                        current_stage = ?, submitted_stages = ''
+                        current_stage = ?, submitted_stages = '', chain_manual = 0
                   WHERE id = ?`,
                 [newSheet.leader_id, newSheet.division_id, newSheet.ceo_id, chain.join(','), chain[0] || 'self', s.id]
             );
@@ -2135,6 +2155,28 @@ function resolveEvaluators(u, level, ctx) {
         division: level <= 2 ? fix(selfFix(findNearestRole(ctx.divisionByDept, lineage))) : null,
         ceo: level <= 3 ? fix(selfFix((ctx.ceo ? ctx.ceo.user_id : null) === selfId ? null : (ctx.ceo ? ctx.ceo.user_id : null))) : null
     };
+}
+
+// 평가 단계가 "내 조직 범위" 안의 대상자인지 판단 (평가 대상 목록 정제용)
+//   - 대표이사 단계는 전 직원이 범위
+//   - 팀장/본부장 단계는 조직도 계보(self dept → 상위 조직)에서 가장 가까운 평가자가 나여야 한다
+//     → 예전 전사 공통 폴백(divisionAny)으로 잘못 배정된 다른 조직 인원이 섞여 보이던 문제 해결
+//   - 역할에 부서 정보가 하나도 없으면(스코프 미설정) 범위 판단을 건너뛴다 (기존 동작 유지)
+function stageInOrgScope(sheet, stage, userId, roleCtx) {
+    if (stage === 'ceo') return true;
+    if (stage !== 'leader' && stage !== 'division') return false;
+
+    const org = roleCtx && roleCtx.org;
+    const map = stage === 'leader' ? roleCtx.leaderByDept : roleCtx.divisionByDept;
+    if (!org || !map || !Object.keys(map).length) return true;
+
+    const deptId = sheet.evaluatee_dept_id !== undefined && sheet.evaluatee_dept_id !== null
+        ? sheet.evaluatee_dept_id
+        : sheet.department_id;
+    const lineage = org.lineage(deptId);
+    const hit = findNearestRole(map, lineage);
+    if (!hit) return false;
+    return Number(hit) === Number(userId);
 }
 
 // 대상자 1명에 대한 평가서 생성 (이미 있으면 null)
