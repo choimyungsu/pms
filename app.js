@@ -75,7 +75,9 @@ app.use(
         "cdn.jsdelivr.net",
         "cdnjs.cloudflare.com",
         "cdn.datatables.net",
-        "cdn.ckeditor.com"
+        "cdn.ckeditor.com",
+        // 기능설명 HTML 문서가 Tailwind Play CDN 을 쓰는 경우(리치텍스트/미리보기 iframe)
+        "https://cdn.tailwindcss.com"
       ],
       "style-src": [
         "'self'",
@@ -88,7 +90,7 @@ app.use(
         "cdn.ckeditor.com"
       ],
       "font-src": ["'self'", "fonts.gstatic.com", "cdnjs.cloudflare.com", "data:", "cdn.jsdelivr.net"],
-      "connect-src": ["'self'", "https://localhost:3443", "http://localhost:3443", "https://cdn.jsdelivr.net", "*.ckeditor.com", "https://cdn.datatables.net"],
+      "connect-src": ["'self'", "https://localhost:3443", "http://localhost:3443", "https://cdn.jsdelivr.net", "*.ckeditor.com", "https://cdn.datatables.net", "https://cdn.tailwindcss.com"],
       "img-src": ["'self'", "data:", "*.ckeditor.com", "cdnjs.cloudflare.com"],
       "frame-src": ["'self'", "*.ckeditor.com"],
       "script-src-attr": ["'self'", "'unsafe-inline'"],

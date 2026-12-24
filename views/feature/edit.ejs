@@ -230,8 +230,9 @@
                                 <div class="fe-rich-note">
                                     <i class="fa-solid fa-circle-info me-1"></i>
                                     문서를 <strong>그대로 띄워</strong> 편집하므로 원본 CSS·클래스·인라인 스타일·구조가 유지됩니다.
-                                    편집 중 문서 안의 스크립트는 실행되지 않으며(스크립트가 필요하면 HTML 소스 모드에서 편집),
-                                    본문을 고치면 미리보기·저장에도 그대로 반영됩니다.
+                                    문서 안의 스크립트는 실행되지 않으며(스크립트가 필요하면 HTML 소스 모드에서 편집),
+                                    <strong>CDN 스타일(Tailwind 등)</strong>은 오른쪽 미리보기가 생성한 CSS를 그대로 가져와 적용합니다.
+                                    차트처럼 스크립트로 그려지는 요소는 미리보기에서 확인하세요.
                                 </div>
                             </div>
                         </div>
@@ -267,6 +268,36 @@
     var INITIAL = document.getElementById('fe-source').value;
     var API_BASE = '/feature/api/docs/' + DOC_ID;
     var INITIAL_MODE = '<%= (typeof initialMode === 'string' && initialMode === 'rich') ? 'rich' : 'source' %>';
+    // 샌드박스(불투명 origin) 미리보기에서 localStorage 접근 예외로 문서 스크립트가 멈추지 않도록 하는 가드
+    var STORAGE_SHIM = <%- (typeof storageShim === 'string' ? JSON.stringify(storageShim) : '""') %>;
+    // 미리보기 문서가 생성한 CSS(CDN 스타일 포함)를 부모로 전달하는 수집 스크립트
+    var CSS_COLLECTOR = '(' + function () {
+        var last = '';
+        function collect() {
+            var out = '';
+            var sheets = document.styleSheets || [];
+            for (var i = 0; i < sheets.length; i++) {
+                try {
+                    var rules = sheets[i].cssRules;
+                    if (!rules) continue;
+                    for (var j = 0; j < rules.length; j++) out += rules[j].cssText + '\n';
+                } catch (e) { /* 교차 출처 스타일시트는 건너뜀 */ }
+            }
+            if (!out || out === last) return;
+            last = out;
+            try { window.parent.postMessage({ type: 'fe-doc-css', css: out }, '*'); } catch (e) { /* 무시 */ }
+        }
+        // CDN 스크립트(Tailwind 등)가 스타일을 만드는 시점은 네트워크에 따라 달라지므로
+        // 일정 시간 동안 반복 수집하고, 부모의 요청(fe-css-request)에도 응답한다.
+        var n = 0;
+        var timer = setInterval(function () { collect(); if (++n >= 40) clearInterval(timer); }, 500);
+        window.addEventListener('load', function () { collect(); setTimeout(collect, 600); });
+        window.addEventListener('message', function (e) {
+            var d = e.data;
+            if (d && d.type === 'fe-css-request') collect();
+        });
+        setTimeout(collect, 300);
+    }.toString() + ')();';
     var SAVED_CATEGORY = '<%= (doc.category_id === null || doc.category_id === undefined) ? '' : String(doc.category_id) %>';
 
     var $source = document.getElementById('fe-source');
@@ -308,7 +339,8 @@
         baselineBody: '',   // 에디터에 마지막으로 로드/저장된 본문 (변경 비교용)
         shell: null,        // 문서의 <head> 등 본문 바깥 골격 { prefix, suffix }
         savedRange: null,
-        loadedSource: null  // iframe 에 마지막으로 띄운 HTML (같으면 다시 로드하지 않음)
+        loadedSource: null, // iframe 에 마지막으로 띄운 HTML (같으면 다시 로드하지 않음)
+        extraCss: ''        // 미리보기가 실행한 CDN 스타일(Tailwind 등)이 생성한 CSS
     };
 
     // 본문(body)이 비어 있는 문서에 씌울 표준 골격
@@ -384,6 +416,60 @@
         return $source.value;
     }
 
+    // HTML 의 <head> 시작 지점(없으면 <body> 앞)에 스니펫을 끼워 넣는다.
+    function injectHead(html, snippet) {
+        var s = String(html === null || html === undefined ? '' : html);
+        if (!snippet) return s;
+        var m = /<head\b[^>]*>/i.exec(s);
+        if (m) {
+            var at = m.index + m[0].length;
+            return s.slice(0, at) + '\n' + snippet + s.slice(at);
+        }
+        var b = /<body\b[^>]*>/i.exec(s);
+        if (b) return s.slice(0, b.index) + snippet + '\n' + s.slice(b.index);
+        return snippet + '\n' + s;
+    }
+
+    // 미리보기가 만들어 낸 CSS(Tailwind Play CDN 같은 런타임 스타일)를 편집 프레임 head 에 심는다.
+    //  → 편집 프레임에서는 문서 스크립트를 실행하지 않아도(= DOM 이 변형되지 않아도) 실제 페이지처럼 보인다.
+    function applyRichCss(doc) {
+        if (!doc || !doc.head) return;
+        var el = doc.getElementById('fe-injected-css');
+        if (!rich.extraCss) {
+            if (el) el.parentNode.removeChild(el);
+            return;
+        }
+        if (!el) {
+            el = doc.createElement('style');
+            el.id = 'fe-injected-css';
+            doc.head.appendChild(el);
+        }
+        if (el.textContent !== rich.extraCss) el.textContent = rich.extraCss;
+    }
+
+    // 미리보기 iframe 이 보낸 CSS 수신 (미리보기에서만 문서 스크립트가 실행된다)
+    window.addEventListener('message', function (e) {
+        if (!$preview || e.source !== $preview.contentWindow) return;
+        var d = e.data;
+        if (!d || d.type !== 'fe-doc-css' || typeof d.css !== 'string') return;
+        if (d.css === rich.extraCss) return;
+        rich.extraCss = d.css;
+        if (rich.ready && rich.doc) applyRichCss(rich.doc);
+    });
+
+    // 미리보기 iframe 에 CSS를 다시 보내달라고 요청 (srcdoc 로드 직후 타이밍 보정)
+    function requestDocCss() {
+        try { $preview.contentWindow.postMessage({ type: 'fe-css-request' }, '*'); } catch (e) { /* 무시 */ }
+    }
+    var cssTimers = [];
+    function scheduleCssRequests() {
+        cssTimers.forEach(function (t) { clearTimeout(t); });
+        cssTimers = [];
+        [300, 800, 1500, 2500, 4000].forEach(function (ms) {
+            cssTimers.push(setTimeout(requestDocCss, ms));
+        });
+    }
+
     // 현재 소스로 리치텍스트 편집 iframe 을 (다시) 연다
     function openRich() {
         var html = $source.value;
@@ -422,6 +508,7 @@
             rich.ready = true;
             rich.loading = false;
             rich.baselineBody = doc.body.innerHTML;
+            applyRichCss(doc);
 
             doc.addEventListener('input', onRichInput);
             doc.addEventListener('keydown', function (e) {
@@ -592,7 +679,15 @@
         $previewEmpty.style.display = 'none';
         $preview.style.visibility = 'visible';
         // srcdoc 는 sandbox iframe 안에서만 실행된다 (부모 문서 접근 불가)
-        $preview.srcdoc = html;
+        //  · 문서 스크립트보다 먼저 저장소 가드를 심어, 샌드박스에서 localStorage 예외로
+        //    초기화가 중단되지 않게 한다(차트/목록 렌더링).
+        //  · 렌더 후 생성된 CSS를 부모(편집 프레임)로 전달하는 수집 스크립트도 함께 심는다.
+        var doc = injectHead(html, '<script>' + CSS_COLLECTOR + '<\/script>');
+        if (STORAGE_SHIM) doc = injectHead(doc, '<script>' + STORAGE_SHIM + '<\/script>');
+        // 이전 문서에서 받은 CSS 는 다른 문서에 맞지 않을 수 있으므로 비운 뒤 다시 받는다
+        rich.extraCss = '';
+        $preview.srcdoc = doc;
+        scheduleCssRequests();
     }
 
     var previewTimer = null;

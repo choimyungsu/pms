@@ -261,6 +261,22 @@ SHOW INDEX FROM tb_eval_roles;   -- uk_eval_role_user 가 period_id,user_id,eval
 - 편집 중 iframe 문서 안의 스크립트는 실행되지 않으며(스크립트가 필요하면 HTML 소스 모드에서 편집), 문서를 다시 열 때 `<script>` 내용 자체는 원본 그대로 유지됩니다.
 - `바로 보기` 화면에서 **리치텍스트 수정**(`?mode=rich`) / **소스 수정** 버튼으로 각 모드에 바로 진입할 수 있습니다.
 
+### 샌드박스 문서 렌더링 보정 (K-12d)
+업로드 문서가 `cdn.tailwindcss.com`, Chart.js 등 **런타임에 스타일/차트를 만드는 스크립트**를 쓰는 경우를 위한 보정입니다.
+
+- **저장소 가드 주입** (`utils/featureSandbox.js` → `injectStorageShim`)
+  - `바로 보기`의 `/feature/raw/:id` 는 CSP `sandbox allow-scripts ...`(same-origin 없음) 로 격리되어 `window.localStorage/sessionStorage` 접근이 `SecurityError` 를 던집니다.
+  - 문서 스크립트가 초기화(`DOMContentLoaded`)에서 저장소를 읽다가 예외로 중단되면 뒤의 차트 생성/목록 렌더링까지 전부 멈추므로,
+    `<head>` 맨 앞에 **접근이 막힌 경우에만** 메모리 기반 저장소로 바꿔주는 스크립트를 끼워 넣습니다(정상 접근 환경에서는 아무 것도 하지 않음).
+  - 미리보기(`fe-preview`, srcdoc)에도 같은 가드를 심습니다. 메모리 저장소이므로 새로고침 시 초기화됩니다(격리 유지).
+- **CSP `script-src` 에 `https://cdn.tailwindcss.com` 허용** (`app.js`)
+  - srcdoc/샌드박스 iframe 은 부모 문서의 CSP 를 상속하므로, 허용하지 않으면 Tailwind Play CDN 이 차단됩니다.
+- **리치텍스트 편집 프레임의 CDN 스타일 반영**
+  - 편집 프레임은 문서 스크립트를 실행하지 않으므로(`sandbox="allow-same-origin"`) Tailwind CSS 가 만들어지지 않습니다.
+  - 그래서 **미리보기 iframe 에서만** 문서 스크립트를 실행해 만들어진 CSS(`document.styleSheets` 규칙)를 부모로 전달(`postMessage`)받아,
+    편집 프레임의 `<head>` 에 `<style id="fe-injected-css">` 로 심습니다 → 편집 화면도 실제 페이지와 같은 스타일로 보입니다(차트 등 스크립트 산출물은 미리보기에서 확인).
+  - CSS 수집은 CDN 로드 타이밍에 따라 달라지므로 주기적으로 재수집하고, 부모의 요청(`fe-css-request`)에도 응답합니다.
+
 테이블: `tb_feature_categories`, `tb_feature_docs`. DDL은 `create_feature_tables.sql`.
 
 ---
@@ -313,12 +329,13 @@ HTTP_PORT=3080 node app.js     # https://localhost:3443 + http://localhost:3080
 
 - 인사평가: 다단계 결재 알림(메일), 평가 진행률 대시보드, 연도별 추이 그래프
 - 인사평가: 항목별 배점 상한 검증(입력 단계 clamp)은 서버에서만 처리, UI 힌트 보강 필요
-- 기능설명: 문서 버전 관리(이력/되돌리기), 리치텍스트 편집 시 `<script>` 보존(현재는 소스 모드에서만 편집)
+- 기능설명: 문서 버전 관리(이력/되돌리기), 리치텍스트 편집 시 `<script>` 실행(현재는 소스 모드에서만 편집)
 - 공통: 다크모드에서 DataTable 본문 셀 배경 대비 개선(`public/css/dark-mode.css`)
 
 ## 변경 이력
 
 - 기능설명 모듈 신규 추가 (분류 트리 + HTML 업로드/바로 보기/소스 수정)
 - 기능설명: 리치텍스트(designMode iframe) 편집 모드 + 편집기 이미지 업로드 추가 (K-12)
+- 기능설명: 샌드박스 문서의 Tailwind/차트 렌더링 보정 — 저장소 가드 주입, CSP에 cdn.tailwindcss.com 허용, 미리보기 CSS를 리치 편집 프레임에 반영 (K-12d)
 - 인사평가 모듈 신규 추가 (정량·정성 항목, 본인→팀장→본부장→대표이사 순차 평가, 등급 자동 판정)
 - `tb_user.team` 컬럼 제거 (팀은 부서로만 판정)

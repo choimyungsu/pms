@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const path = require('path');
 const fs = require('fs');
+const { injectStorageShim, STORAGE_SHIM } = require('../utils/featureSandbox');
 
 /**
  * 기능설명(Feature Description) 모듈
@@ -125,7 +126,9 @@ exports.getFeatureEditPage = async (req, res) => {
             doc: normalizeDoc(rows[0]),
             htmlContent: rows[0].html_content || '',
             // 리치텍스트 편집으로 바로 진입 (?mode=rich)
-            initialMode: req.query.mode === 'rich' ? 'rich' : 'source'
+            initialMode: req.query.mode === 'rich' ? 'rich' : 'source',
+            // 미리보기(srcdoc, 불투명 origin)에서 저장소 접근 예외로 문서 스크립트가 멈추지 않도록 하는 가드
+            storageShim: STORAGE_SHIM
         });
     } catch (err) {
         console.error('[feature] 편집 페이지 조회 실패:', err.code || err.message);
@@ -175,7 +178,10 @@ exports.getFeatureRawHtml = async (req, res) => {
         if (!rows.length) {
             return res.status(404).type('text/plain; charset=utf-8').send('문서를 찾을 수 없습니다.');
         }
-        const html = rows[0].html_content || '';
+        // 샌드박스(불투명 origin)에서는 localStorage/sessionStorage 접근이 SecurityError 를 던진다.
+        // 업로드 문서가 초기화 단계에서 저장소를 읽다가 죽으면 차트/목록 렌더링까지 멈추므로,
+        // 문서 스크립트보다 먼저 동작하는 메모리 저장소 대체 스크립트를 <head> 에 끼워 넣는다.
+        const html = injectStorageShim(rows[0].html_content || '');
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         // 샌드박스 격리: 부모 접근 차단, 폼 전송/프레임 중첩 제한
         res.setHeader('Content-Security-Policy', "sandbox allow-scripts allow-forms allow-popups allow-modals; frame-ancestors 'self'");
