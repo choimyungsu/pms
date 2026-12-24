@@ -56,6 +56,27 @@
         flex-direction: column; gap: .4rem; color: #a4adb8; font-size: .85rem; text-align: center; padding: 1rem;
     }
 
+    /* ---- 리치텍스트(CKEditor) 편집 영역 ---- */
+    .feature-page .fe-rich-host { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: #fff; }
+    .feature-page .fe-rich-host .ck-editor { flex: 1 1 auto; min-height: 0; width: 100% !important; display: flex; flex-direction: column; }
+    .feature-page .fe-rich-host .ck-editor__top { flex: 0 0 auto; }
+    .feature-page .fe-rich-host .ck-editor__main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .feature-page .fe-rich-host .ck-editor__editable {
+        flex: 1 1 auto; min-height: 0; height: auto !important; max-height: none;
+        box-sizing: border-box; overflow-y: auto; border-radius: 0 !important;
+        border-color: #dfe6ef !important; font-size: .92rem; line-height: 1.7; padding: .75rem .9rem;
+    }
+    .feature-page .fe-rich-host .ck.ck-editor__top .ck-sticky-panel .ck-toolbar {
+        border-radius: 0; border-color: #dfe6ef; background: #fbfcfd;
+    }
+    .feature-page .fe-rich-host .ck-editor__editable.ck-focused {
+        box-shadow: inset 0 0 0 2px #cfe0f7 !important; border-color: #cfe0f7 !important;
+    }
+    .feature-page .fe-rich-note {
+        flex: 0 0 auto;
+        font-size: .7rem; color: #98a1ad; padding: .3rem .7rem; border-top: 1px solid #eceff4; background: #fbfcfd;
+    }
+
     .feature-page.dark-mode .fe-toolbar { background: #3a3a3a; border-bottom-color: #474747; }
     .feature-page.dark-mode .fe-pane-left { border-right-color: #474747; }
     .feature-page.dark-mode .fe-pane-head { background: #333; border-bottom-color: #474747; color: #9aa5b4; }
@@ -63,6 +84,14 @@
     .feature-page.dark-mode #fe-source:focus { background: #2f2f2f; box-shadow: inset 0 0 0 2px #3f5d80; }
     .feature-page.dark-mode .fe-pane-right { background: #2b2b2b; }
     .feature-page.dark-mode .fe-dirty { background: #4a3d1c; border-color: #6b571f; color: #ffd580; }
+    .feature-page.dark-mode .fe-rich-host { background: #2b2b2b; }
+    .feature-page.dark-mode .fe-rich-host .ck.ck-editor__top .ck-sticky-panel .ck-toolbar {
+        background: #3a3a3a; border-color: #474747;
+    }
+    .feature-page.dark-mode .fe-rich-host .ck-editor__editable {
+        background: #2b2b2b; color: #dfe6ee; border-color: #474747 !important;
+    }
+    .feature-page.dark-mode .fe-rich-note { background: #333; border-top-color: #474747; color: #8b93a0; }
 
     @media (max-width: 900px) {
         .feature-page .fe-app-content { height: auto; }
@@ -130,6 +159,15 @@
                         <i class="fas fa-rotate-left"></i> 되돌리기
                     </button>
                     <span class="fe-sep"></span>
+                    <div class="btn-group" role="group" aria-label="편집 모드">
+                        <button type="button" class="btn btn-outline-primary btn-sm active" id="fe-mode-source" title="HTML 코드를 직접 편집합니다">
+                            <i class="fa-solid fa-code"></i> HTML 소스
+                        </button>
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="fe-mode-rich" title="문서를 리치텍스트로 편집합니다">
+                            <i class="fa-solid fa-align-left"></i> 리치텍스트
+                        </button>
+                    </div>
+                    <span class="fe-sep"></span>
                     <button type="button" class="btn btn-outline-secondary btn-sm" id="fe-refresh-preview" title="미리보기 새로고침">
                         <i class="fas fa-sync-alt"></i> 미리보기
                     </button>
@@ -154,11 +192,21 @@
                 <div class="fe-split">
                     <div class="fe-pane fe-pane-left">
                         <div class="fe-pane-head">
-                            <i class="fa-solid fa-code"></i> HTML 소스
+                            <i class="fa-solid fa-code" id="fe-left-icon"></i>
+                            <span id="fe-left-title">HTML 소스</span>
+                            <span class="ms-auto" style="font-weight:400;font-size:.7rem;color:#a4adb8;" id="fe-left-sub">코드 직접 편집</span>
                         </div>
                         <div class="fe-pane-body">
                             <textarea id="fe-source" spellcheck="false" wrap="off"
                                       placeholder="<!DOCTYPE html>&#10;<html lang=&quot;ko&quot;>&#10;<head><meta charset=&quot;utf-8&quot;></head>&#10;<body>&#10;  <h1>기능설명</h1>&#10;</body>&#10;</html>"><%= htmlContent %></textarea>
+                            <!-- 리치텍스트(CKEditor) 편집 호스트: 모드 전환 시에만 표시 -->
+                            <div class="fe-rich-host" id="fe-rich-host" style="display:none;">
+                                <div class="fe-rich-note">
+                                    <i class="fa-solid fa-circle-info me-1"></i>
+                                    본문은 리치텍스트로 편집됩니다. 문서의 <code>&lt;head&gt;</code>/스타일은 그대로 유지되며,
+                                    본문 안의 <code>&lt;script&gt;</code> 태그는 리치텍스트 편집 시 제거됩니다(스크립트가 필요하면 HTML 소스 모드에서 편집하세요).
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="fe-pane fe-pane-right">
@@ -184,6 +232,8 @@
     </div>
 </main>
 
+<script src="https://cdn.ckeditor.com/ckeditor5/35.3.2/classic/ckeditor.js"></script>
+<script src="https://cdn.ckeditor.com/ckeditor5/35.3.2/classic/translations/ko.js"></script>
 <script>
 (function () {
     'use strict';
@@ -191,6 +241,7 @@
     var DOC_ID = <%= doc.id %>;
     var INITIAL = document.getElementById('fe-source').value;
     var API_BASE = '/feature/api/docs/' + DOC_ID;
+    var INITIAL_MODE = <%= JSON.stringify(typeof initialMode === 'string' ? initialMode : 'source') %>;
 
     var $source = document.getElementById('fe-source');
     var $preview = document.getElementById('fe-preview');
@@ -202,6 +253,12 @@
     var $description = document.getElementById('fe-description');
     var $auto = document.getElementById('fe-auto');
     var $fileInput = document.getElementById('fe-file-input');
+    var $richHost = document.getElementById('fe-rich-host');
+    var $leftIcon = document.getElementById('fe-left-icon');
+    var $leftTitle = document.getElementById('fe-left-title');
+    var $leftSub = document.getElementById('fe-left-sub');
+    var $modeSource = document.getElementById('fe-mode-source');
+    var $modeRich = document.getElementById('fe-mode-rich');
 
     var saved = {
         source: INITIAL,
@@ -209,6 +266,215 @@
         description: $description.value,
         category: String(<%= JSON.stringify(doc.category_id === null || doc.category_id === undefined ? '' : doc.category_id) %>)
     };
+
+    /* ================= 리치텍스트 편집 (CKEditor) ================= */
+    var mode = 'source';
+    var rich = {
+        editor: null,
+        loading: false,
+        baseline: '',          // 에디터에 마지막으로 채운 본문 (변경 비교용)
+        shell: null            // 문서의 <head> 등 본문 바깥 골격
+    };
+
+    // 본문(body)이 비어 있는 문서에 씌울 표준 골격
+    function defaultShell() {
+        return {
+            prefix: '<!DOCTYPE html>\n<html lang="ko">\n<head>\n<meta charset="utf-8">\n'
+                + '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+                + '<title>기능설명</title>\n<style>\n'
+                + 'body { font-family: "Malgun Gothic", "맑은 고딕", sans-serif; line-height: 1.7; color: #24344d; padding: 24px; }\n'
+                + 'h1 { font-size: 1.5rem; }\n'
+                + '</style>\n</head>\n<body>',
+            suffix: '</body>\n</html>'
+        };
+    }
+
+    // 전체 HTML 문서에서 본문만 분리한다 (head/스타일 등은 그대로 보존)
+    function splitDoc(html) {
+        var s = String(html === null || html === undefined ? '' : html);
+        var lower = s.toLowerCase();
+        if (!s.trim()) {
+            var sh0 = defaultShell();
+            return { prefix: sh0.prefix, body: '', suffix: sh0.suffix };
+        }
+        var m = /<body\b[^>]*>/i.exec(s);
+        if (m) {
+            var bStart = m.index + m[0].length;
+            var bEnd = lower.lastIndexOf('</body');
+            if (bEnd < bStart) bEnd = s.length;
+            return {
+                prefix: s.slice(0, bStart),
+                body: s.slice(bStart, bEnd),
+                suffix: s.slice(bEnd) || '</body>\n</html>'
+            };
+        }
+        // <head>만 있고 <body> 태그가 없는 문서
+        var headEnd = lower.lastIndexOf('</head>');
+        if (headEnd >= 0) {
+            var rest = s.slice(headEnd + 7)
+                .replace(/<\/html\s*>\s*$/i, '')
+                .replace(/^\s*<\/?body[^>]*>/i, '');
+            return {
+                prefix: s.slice(0, headEnd + 7) + '\n<body>',
+                body: rest,
+                suffix: '\n</body>\n</html>'
+            };
+        }
+        // 구조 없는 조각
+        var sh = defaultShell();
+        return {
+            prefix: sh.prefix,
+            body: s.replace(/<\/?(?:!doctype|html|body|head)[^>]*>/gi, ''),
+            suffix: sh.suffix
+        };
+    }
+
+    function joinDoc(shell, body) {
+        var sh = shell || defaultShell();
+        var prefix = sh.prefix || defaultShell().prefix;
+        var suffix = sh.suffix || defaultShell().suffix;
+        return prefix + '\n' + String(body || '').trim() + '\n' + suffix;
+    }
+
+    function richDirty() {
+        if (!rich.editor) return false;
+        try { return rich.editor.getData() !== rich.baseline; } catch (e) { return false; }
+    }
+
+    // 현재 편집 중인 HTML (모드에 따라 소스 또는 에디터 내용을 문서로 감싼 것)
+    function currentHtml() {
+        if (mode === 'rich' && rich.editor && richDirty()) {
+            return joinDoc(rich.shell, rich.editor.getData());
+        }
+        return $source.value;
+    }
+
+    // 소스 편집 중인 내용을 에디터에 반영
+    function syncEditorFromSource() {
+        if (!rich.editor) return;
+        var parts = splitDoc($source.value);
+        rich.shell = { prefix: parts.prefix, suffix: parts.suffix };
+        rich.loading = true;
+        try {
+            rich.editor.setData(parts.body || '');
+            rich.baseline = rich.editor.getData();
+        } catch (e) { /* 무시 */ }
+        rich.loading = false;
+    }
+
+    // CKEditor 이미지 업로드 어댑터 (서버: /feature/api/upload-image)
+    function FeatureUploadAdapter(loader) {
+        this.loader = loader;
+    }
+    FeatureUploadAdapter.prototype.upload = function () {
+        var self = this;
+        return this.loader.file.then(function (file) {
+            return new Promise(function (resolve, reject) {
+                var fd = new FormData();
+                fd.append('image', file);
+                fetch('/feature/api/upload-image', {
+                    method: 'POST', credentials: 'same-origin', body: fd
+                })
+                    .then(function (r) {
+                        return r.json().catch(function () { return {}; }).then(function (b) {
+                            if (!r.ok || !b.success) throw new Error(b.message || ('업로드 실패 (' + r.status + ')'));
+                            return b;
+                        });
+                    })
+                    .then(function (b) { resolve({ default: b.filePath }); })
+                    .catch(function (e) {
+                        notify('error', '이미지 업로드 실패', e.message);
+                        reject(e);
+                    });
+            });
+        });
+    };
+    FeatureUploadAdapter.prototype.abort = function () {};
+
+    function FeatureUploadAdapterPlugin(editor) {
+        editor.plugins.get('FileRepository').createUploadAdapter = function (loader) {
+            return new FeatureUploadAdapter(loader);
+        };
+    }
+
+    // 리치텍스트 모드로 들어갈 때 에디터를 (필요하면) 생성
+    function ensureEditor() {
+        if (typeof ClassicEditor === 'undefined') {
+            notify('error', '에디터를 불러오지 못했습니다', '리치텍스트 편집기를 CDN 에서 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+            setMode('source');
+            return;
+        }
+        if (rich.editor) {
+            syncEditorFromSource();
+            return;
+        }
+        var parts = splitDoc($source.value);
+        rich.shell = { prefix: parts.prefix, suffix: parts.suffix };
+
+        var initial = document.createElement('div');
+        initial.innerHTML = parts.body || '';
+        $richHost.insertBefore(initial, $richHost.firstChild);
+
+        ClassicEditor.create(initial, {
+            language: 'ko',
+            extraPlugins: [FeatureUploadAdapterPlugin],
+            toolbar: [
+                'heading', '|',
+                'bold', 'italic', '|',
+                'bulletedList', 'numberedList', '|',
+                'outdent', 'indent', '|',
+                'link', 'blockQuote', 'insertTable', 'uploadImage', '|',
+                'undo', 'redo'
+            ]
+        }).then(function (editor) {
+            rich.editor = editor;
+            rich.loading = true;
+            rich.baseline = editor.getData();
+            rich.loading = false;
+            editor.model.document.on('change:data', function () {
+                if (rich.loading) return;
+                refreshDirty();
+                schedulePreview();
+            });
+            refreshDirty();
+            try { editor.editing.view.focus(); } catch (e) { /* 무시 */ }
+        }).catch(function (err) {
+            console.error('[feature] CKEditor 초기화 실패:', err);
+            notify('error', '에디터 초기화 실패', '리치텍스트 편집기를 시작하지 못했습니다.');
+            setMode('source');
+        });
+    }
+
+    function setMode(next) {
+        var target = next === 'rich' ? 'rich' : 'source';
+        if (target === mode) return;
+
+        if (target === 'rich') {
+            mode = 'rich';
+            $source.style.display = 'none';
+            $richHost.style.display = 'flex';
+            $leftIcon.className = 'fa-solid fa-align-left';
+            $leftTitle.textContent = '리치텍스트';
+            $leftSub.textContent = '문서 본문 편집';
+            ensureEditor();
+        } else {
+            // 리치텍스트에서 편집한 내용이 있으면 소스로 반영
+            if (rich.editor && richDirty()) {
+                $source.value = joinDoc(rich.shell, rich.editor.getData());
+            }
+            mode = 'source';
+            $richHost.style.display = 'none';
+            $source.style.display = '';
+            $leftIcon.className = 'fa-solid fa-code';
+            $leftTitle.textContent = 'HTML 소스';
+            $leftSub.textContent = '코드 직접 편집';
+        }
+
+        $modeSource.classList.toggle('active', mode === 'source');
+        $modeRich.classList.toggle('active', mode === 'rich');
+        refreshDirty();
+        renderPreview();
+    }
 
     function esc(v) {
         return String(v === null || v === undefined ? '' : v)
@@ -225,7 +491,7 @@
     }
 
     function isDirty() {
-        return $source.value !== saved.source
+        return currentHtml() !== saved.source
             || $title.value !== saved.title
             || $description.value !== saved.description
             || String($category.value) !== String(saved.category);
@@ -233,12 +499,12 @@
 
     function refreshDirty() {
         $dirty.classList.toggle('show', isDirty());
-        $len.textContent = String($source.value.length).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        $len.textContent = String(currentHtml().length).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     }
 
     /* ---------------- 미리보기 ---------------- */
     function renderPreview() {
-        var html = $source.value;
+        var html = currentHtml();
         if (!html.trim()) {
             $preview.removeAttribute('srcdoc');
             $preview.style.visibility = 'hidden';
@@ -287,8 +553,9 @@
 
     /* ---------------- 저장 ---------------- */
     function save() {
+        var html = currentHtml();
         var body = {
-            html_content: $source.value,
+            html_content: html,
             title: $title.value,
             description: $description.value
         };
@@ -311,14 +578,23 @@
             })
             .then(function () {
                 saved = {
-                    source: $source.value,
+                    source: html,
                     title: $title.value,
                     description: $description.value,
                     category: String($category.value)
                 };
+                // 저장 시점의 본문을 에디터 기준값으로 맞춰 dirty 상태를 해제
+                if (rich.editor) {
+                    rich.baseline = rich.editor.getData();
+                    rich.shell = (function () {
+                        var p = splitDoc(html);
+                        return { prefix: p.prefix, suffix: p.suffix };
+                    })();
+                }
                 refreshDirty();
                 renderPreview();
-                notify('success', '저장되었습니다', 'HTML 소스가 서버에 저장되었습니다.');
+                notify('success', '저장되었습니다',
+                    mode === 'rich' ? '리치텍스트 내용이 HTML로 저장되었습니다.' : 'HTML 소스가 서버에 저장되었습니다.');
             })
             .catch(function (e) {
                 notify('error', '저장 실패', e.message);
@@ -354,6 +630,8 @@
                         saved.title = $title.value;
                         saved.description = $description.value;
                         saved.category = String($category.value);
+                        // 리치텍스트 모드라면 교체된 문서 본문으로 에디터를 다시 채운다
+                        if (rich.editor) syncEditorFromSource();
                         renderPreview();
                         refreshDirty();
                         notify('success', '파일이 교체되었습니다', '원본 HTML을 불러왔습니다.');
@@ -369,6 +647,10 @@
     $title.addEventListener('input', refreshDirty);
     $description.addEventListener('input', refreshDirty);
     $category.addEventListener('change', refreshDirty);
+
+    // 편집 모드 전환
+    $modeSource.addEventListener('click', function () { setMode('source'); });
+    $modeRich.addEventListener('click', function () { setMode('rich'); });
 
     // Tab 키 들여쓰기
     $source.addEventListener('keydown', function (e) {
@@ -400,6 +682,8 @@
             $title.value = saved.title;
             $description.value = saved.description;
             $category.value = saved.category;
+            // 리치텍스트 모드라면 에디터도 저장 시점 본문으로 되돌린다
+            if (rich.editor) syncEditorFromSource();
             refreshDirty();
             renderPreview();
         };
@@ -438,6 +722,7 @@
                 .then(function () {
                     $source.value = '';
                     saved.source = '';
+                    if (rich.editor) syncEditorFromSource();
                     refreshDirty();
                     renderPreview();
                     notify('success', 'HTML 소스를 비웠습니다');
@@ -468,6 +753,8 @@
     loadCategories();
     refreshDirty();
     renderPreview();
+    // ?mode=rich 로 들어온 경우 리치텍스트 모드로 바로 시작
+    if (INITIAL_MODE === 'rich') setMode('rich');
 })();
 </script>
 

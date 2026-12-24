@@ -29,6 +29,45 @@ const upload = multer({
     limits: { fileSize: featureController.HTML_MAX_BYTES }
 });
 
+// 리치텍스트 편집기(CKEditor) 이미지 저장소 — DB 가 아닌 uploads/feature 에 보관하고 상대경로로 참조
+const imageDir = path.join(__dirname, '../uploads/feature');
+fs.mkdirSync(imageDir, { recursive: true });
+
+const imageStorage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, imageDir),
+    filename: (req, file, cb) => {
+        const hash = crypto.randomBytes(6).toString('hex');
+        let ext = path.extname(file.originalname || '').toLowerCase();
+        // 원본 파일명 확장자를 신뢰하지 않고 MIME 기준으로 보정
+        const byMime = {
+            'image/png': '.png', 'image/jpeg': '.jpg', 'image/jpg': '.jpg',
+            'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg',
+            'image/bmp': '.bmp'
+        };
+        ext = byMime[file.mimetype] || (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'].includes(ext) ? ext : '.png');
+        cb(null, `${Date.now()}_${hash}${ext}`);
+    }
+});
+
+const imageUpload = multer({
+    storage: imageStorage,
+    limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+    fileFilter: (req, file, cb) => {
+        if (/^image\//i.test(file.mimetype || '')) return cb(null, true);
+        return cb(new Error('이미지 파일만 업로드할 수 있습니다.'));
+    }
+});
+
+function handleImageUpload(req, res, next) {
+    imageUpload.single('image')(req, res, (err) => {
+        if (!err) return next();
+        const message = err instanceof multer.MulterError
+            ? (err.code === 'LIMIT_FILE_SIZE' ? '이미지는 10MB 이하만 업로드할 수 있습니다.' : `업로드 오류: ${err.message}`)
+            : (err.message || '업로드 오류');
+        return res.status(400).json({ success: false, message });
+    });
+}
+
 /* ------------------------- 페이지 ------------------------- */
 router.get('/', isAuthenticated, featureController.getFeaturePage);
 router.get('/view/:id', isAuthenticated, featureController.getFeatureViewPage);
@@ -52,5 +91,8 @@ router.delete('/api/docs/:id', isAuthenticated, featureController.deleteDoc);
 
 // 보관된 HTML 다운로드
 router.get('/api/docs/:id/download', isAuthenticated, featureController.downloadHtml);
+
+// 리치텍스트 편집기 이미지 업로드 (CKEditor 업로드 어댑터용)
+router.post('/api/upload-image', isAuthenticated, handleImageUpload, featureController.uploadImage);
 
 module.exports = router;

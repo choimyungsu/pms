@@ -59,8 +59,11 @@
                     <a href="/feature" class="btn btn-outline-secondary btn-sm">
                         <i class="fas fa-arrow-left"></i> 목록
                     </a>
+                    <a href="/feature/edit/<%= doc.id %>?mode=rich" class="btn btn-outline-primary btn-sm">
+                        <i class="fa-solid fa-align-left"></i> 리치텍스트 수정
+                    </a>
                     <a href="/feature/edit/<%= doc.id %>" class="btn btn-outline-primary btn-sm">
-                        <i class="fa-solid fa-pen-to-square"></i> 소스 수정
+                        <i class="fa-solid fa-code"></i> 소스 수정
                     </a>
                     <a href="/feature/api/docs/<%= doc.id %>/download"
                        class="btn btn-outline-success btn-sm <%= hasContent ? '' : 'disabled' %>">

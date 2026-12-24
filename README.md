@@ -244,8 +244,19 @@ SHOW INDEX FROM tb_eval_roles;   -- uk_eval_role_user 가 period_id,user_id,eval
 |---|---|
 | `GET /feature` | 분류 트리 + 문서 목록 |
 | `GET /feature/view/:id` | 바로 보기 (sandbox iframe) |
-| `GET /feature/edit/:id` | 소스 편집 + 라이브 프리뷰 |
+| `GET /feature/edit/:id` | 편집 화면 (HTML 소스 모드 / 리치텍스트 모드 전환 + 라이브 프리뷰) |
+| `GET /feature/edit/:id?mode=rich` | 리치텍스트(CKEditor) 모드로 바로 진입 |
 | `GET /feature/raw/:id` | 원본 HTML (CSP `sandbox`) |
+| `POST /feature/api/upload-image` | 리치텍스트 편집기 이미지 업로드 (`uploads/feature/`, 최대 10MB) |
+
+### 리치텍스트 편집 (K-12)
+- 편집 툴바의 **HTML 소스 / 리치텍스트** 토글로 같은 문서를 코드로도, WYSIWYG(CKEditor 5 classic 35.3.2, 한국어 UI)로도 수정할 수 있습니다.
+- 저장 형식은 기존과 동일하게 `tb_feature_docs.html_content` 하나입니다(스키마 변경 없음).
+  리치텍스트 모드는 문서의 `<body>` 안쪽만 편집하고, `<head>`(스타일 등)는 그대로 보존한 채 다시 감싸서 저장합니다.
+  `<body>` 가 없는 조각만 있는 문서는 표준 HTML 골격을 만들어 감쌉니다.
+- 리치텍스트에서 이미지를 넣으면 `/feature/api/upload-image` 로 업로드되어 본문에 `/uploads/feature/...` 상대경로가 저장됩니다.
+- 주의: 리치텍스트 편집은 `<script>` 태그를 보존하지 않습니다. 스크립트가 필요한 문서는 HTML 소스 모드에서 편집하세요.
+- `바로 보기` 화면에서 **리치텍스트 수정**(`?mode=rich`) / **소스 수정** 버튼으로 각 모드에 바로 진입할 수 있습니다.
 
 테이블: `tb_feature_categories`, `tb_feature_docs`. DDL은 `create_feature_tables.sql`.
 
@@ -299,11 +310,12 @@ HTTP_PORT=3080 node app.js     # https://localhost:3443 + http://localhost:3080
 
 - 인사평가: 다단계 결재 알림(메일), 평가 진행률 대시보드, 연도별 추이 그래프
 - 인사평가: 항목별 배점 상한 검증(입력 단계 clamp)은 서버에서만 처리, UI 힌트 보강 필요
-- 기능설명: 문서 버전 관리, 첨부 이미지 별도 업로드
+- 기능설명: 문서 버전 관리(이력/되돌리기), 리치텍스트 편집 시 `<script>` 보존(현재는 소스 모드에서만 편집)
 - 공통: 다크모드에서 DataTable 본문 셀 배경 대비 개선(`public/css/dark-mode.css`)
 
 ## 변경 이력
 
 - 기능설명 모듈 신규 추가 (분류 트리 + HTML 업로드/바로 보기/소스 수정)
+- 기능설명: 리치텍스트(CKEditor) 편집 모드 + 편집기 이미지 업로드 추가 (K-12)
 - 인사평가 모듈 신규 추가 (정량·정성 항목, 본인→팀장→본부장→대표이사 순차 평가, 등급 자동 판정)
 - `tb_user.team` 컬럼 제거 (팀은 부서로만 판정)

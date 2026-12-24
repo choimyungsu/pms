@@ -123,7 +123,9 @@ exports.getFeatureEditPage = async (req, res) => {
             currentUser: req.session.user,
             page: 'feature',
             doc: normalizeDoc(rows[0]),
-            htmlContent: rows[0].html_content || ''
+            htmlContent: rows[0].html_content || '',
+            // 리치텍스트 편집으로 바로 진입 (?mode=rich)
+            initialMode: req.query.mode === 'rich' ? 'rich' : 'source'
         });
     } catch (err) {
         console.error('[feature] 편집 페이지 조회 실패:', err.code || err.message);
@@ -559,6 +561,26 @@ exports.downloadHtml = async (req, res) => {
     } catch (err) {
         console.error('[feature] HTML 다운로드 실패:', err.code || err.message);
         res.status(500).send('다운로드 중 오류가 발생했습니다.');
+    }
+};
+
+/**
+ * 리치텍스트 편집기(CKEditor) 이미지 업로드
+ *  - 업로드된 이미지는 uploads/feature/ 에 저장하고 /uploads/feature/<파일명> 으로 서빙한다.
+ *  - html_content 안에는 이 상대 경로가 저장되므로 /feature/raw/:id, 미리보기 모두에서 표시된다.
+ */
+exports.uploadImage = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ success: false, message: '업로드할 이미지가 없습니다.' });
+        }
+        return res.json({
+            success: true,
+            filePath: '/uploads/feature/' + req.file.filename
+        });
+    } catch (err) {
+        console.error('[feature] 이미지 업로드 실패:', err.code || err.message);
+        return res.status(500).json({ success: false, message: '이미지 업로드 중 오류가 발생했습니다.' });
     }
 };
 
