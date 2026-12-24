@@ -241,7 +241,8 @@
     var DOC_ID = <%= doc.id %>;
     var INITIAL = document.getElementById('fe-source').value;
     var API_BASE = '/feature/api/docs/' + DOC_ID;
-    var INITIAL_MODE = <%= JSON.stringify(typeof initialMode === 'string' ? initialMode : 'source') %>;
+    var INITIAL_MODE = '<%= (typeof initialMode === 'string' && initialMode === 'rich') ? 'rich' : 'source' %>';
+    var SAVED_CATEGORY = '<%= (doc.category_id === null || doc.category_id === undefined) ? '' : String(doc.category_id) %>';
 
     var $source = document.getElementById('fe-source');
     var $preview = document.getElementById('fe-preview');
@@ -264,7 +265,7 @@
         source: INITIAL,
         title: $title.value,
         description: $description.value,
-        category: String(<%= JSON.stringify(doc.category_id === null || doc.category_id === undefined ? '' : doc.category_id) %>)
+        category: SAVED_CATEGORY
     };
 
     /* ================= 리치텍스트 편집 (CKEditor) ================= */
