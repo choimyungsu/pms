@@ -245,17 +245,20 @@ SHOW INDEX FROM tb_eval_roles;   -- uk_eval_role_user 가 period_id,user_id,eval
 | `GET /feature` | 분류 트리 + 문서 목록 |
 | `GET /feature/view/:id` | 바로 보기 (sandbox iframe) |
 | `GET /feature/edit/:id` | 편집 화면 (HTML 소스 모드 / 리치텍스트 모드 전환 + 라이브 프리뷰) |
-| `GET /feature/edit/:id?mode=rich` | 리치텍스트(CKEditor) 모드로 바로 진입 |
+| `GET /feature/edit/:id?mode=rich` | 리치텍스트 모드로 바로 진입 |
 | `GET /feature/raw/:id` | 원본 HTML (CSP `sandbox`) |
 | `POST /feature/api/upload-image` | 리치텍스트 편집기 이미지 업로드 (`uploads/feature/`, 최대 10MB) |
 
 ### 리치텍스트 편집 (K-12)
-- 편집 툴바의 **HTML 소스 / 리치텍스트** 토글로 같은 문서를 코드로도, WYSIWYG(CKEditor 5 classic 35.3.2, 한국어 UI)로도 수정할 수 있습니다.
+- 편집 툴바의 **HTML 소스 / 리치텍스트** 토글로 같은 문서를 코드로도, 리치텍스트(서식 편집)로도 수정할 수 있습니다.
+- **리치텍스트 모드는 문서를 편집용 iframe(`sandbox="allow-same-origin"`, `srcdoc`)에 그대로 띄우고 `designMode="on"` 으로 직접 편집합니다.**
+  (CKEditor 5 같은 별도 에디터에 본문을 옮겨 담지 않으므로, `<head>` 의 CSS·외부 스타일시트·클래스·인라인 스타일·태그 구조가 그대로 보존됨)
+- 서식 툴바: 굵게/기울임/밑줄/취소선, H2·H3·본문·인용, 불릿·번호 목록, 링크/링크 해제, 이미지, 서식 지우기, 실행 취소/다시 실행 (`document.execCommand` 기반)
 - 저장 형식은 기존과 동일하게 `tb_feature_docs.html_content` 하나입니다(스키마 변경 없음).
-  리치텍스트 모드는 문서의 `<body>` 안쪽만 편집하고, `<head>`(스타일 등)는 그대로 보존한 채 다시 감싸서 저장합니다.
+  편집 후에는 iframe 본문(`body.innerHTML`)만 원래의 `<head>`/골격에 다시 끼워 넣어 저장합니다.
   `<body>` 가 없는 조각만 있는 문서는 표준 HTML 골격을 만들어 감쌉니다.
 - 리치텍스트에서 이미지를 넣으면 `/feature/api/upload-image` 로 업로드되어 본문에 `/uploads/feature/...` 상대경로가 저장됩니다.
-- 주의: 리치텍스트 편집은 `<script>` 태그를 보존하지 않습니다. 스크립트가 필요한 문서는 HTML 소스 모드에서 편집하세요.
+- 편집 중 iframe 문서 안의 스크립트는 실행되지 않으며(스크립트가 필요하면 HTML 소스 모드에서 편집), 문서를 다시 열 때 `<script>` 내용 자체는 원본 그대로 유지됩니다.
 - `바로 보기` 화면에서 **리치텍스트 수정**(`?mode=rich`) / **소스 수정** 버튼으로 각 모드에 바로 진입할 수 있습니다.
 
 테이블: `tb_feature_categories`, `tb_feature_docs`. DDL은 `create_feature_tables.sql`.
@@ -316,6 +319,6 @@ HTTP_PORT=3080 node app.js     # https://localhost:3443 + http://localhost:3080
 ## 변경 이력
 
 - 기능설명 모듈 신규 추가 (분류 트리 + HTML 업로드/바로 보기/소스 수정)
-- 기능설명: 리치텍스트(CKEditor) 편집 모드 + 편집기 이미지 업로드 추가 (K-12)
+- 기능설명: 리치텍스트(designMode iframe) 편집 모드 + 편집기 이미지 업로드 추가 (K-12)
 - 인사평가 모듈 신규 추가 (정량·정성 항목, 본인→팀장→본부장→대표이사 순차 평가, 등급 자동 판정)
 - `tb_user.team` 컬럼 제거 (팀은 부서로만 판정)
